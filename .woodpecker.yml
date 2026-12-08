@@ -11,7 +11,7 @@ steps:
   - name: fleet-lint
     image: ghcr.io/realm/swiftlint:0.65.1
     commands:
-      - ./scripts/fleet-lint.sh
+      - bash [Ss]cripts/fleet-lint.sh
   - name: kagami-e2e-no-vault
     image: shikki/kagami-runner:latest
     commands:
