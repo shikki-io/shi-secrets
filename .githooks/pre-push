@@ -20,6 +20,9 @@
 #
 set -euo pipefail
 
+# Fleet rules (obyw-one/shi-archi): the whole tree against the baseline.
+"$(git rev-parse --show-toplevel)/scripts/fleet-lint.sh" || exit 1
+
 if [[ "${ALLOW_PROTECTED_DESTRUCTION:-0}" == "1" ]]; then
   echo "pre-push: ALLOW_PROTECTED_DESTRUCTION=1 → guard bypassed." >&2
   exit 0
