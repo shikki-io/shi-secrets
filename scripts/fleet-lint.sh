@@ -13,7 +13,8 @@ done
 files=()
 for f in "$@"; do case "$f" in *.swift) [ -f "$f" ] && files+=("$f") ;; esac; done
 [ $# -gt 0 ] && [ ${#files[@]} -eq 0 ] && exit 0
-# No argument lints every Swift file, the same set the baseline was written over.
-[ ${#files[@]} -eq 0 ] && files=(.)
-exec swiftlint lint --strict --quiet --no-cache --force-exclude \
+# No argument lints every Swift file, the same set the baseline was written over, and prints how many were read.
+quiet=(--quiet)
+[ ${#files[@]} -eq 0 ] && files=(.) && quiet=()
+exec swiftlint lint --strict ${quiet[@]+"${quiet[@]}"} --no-cache --force-exclude \
   --config .swiftlint-base.yml --baseline .swiftlint-base-baseline.json "${files[@]}"
