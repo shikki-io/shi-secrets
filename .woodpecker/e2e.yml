@@ -18,4 +18,7 @@ steps:
   kagami-e2e-no-vault:
     image: bash
     commands:
+      # The local backend gives each run a throwaway HOME under /var/folders, and
+      # kagami refuses to keep its history inside that sweep zone.
+      - export HOME="$$(dscl . -read /Users/$$(id -un) NFSHomeDirectory | awk '{print $$2}')"
       - kagami test --strict --scope ShiSecretsBrokerProcessE2E
