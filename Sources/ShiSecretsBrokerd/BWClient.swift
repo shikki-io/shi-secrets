@@ -44,7 +44,7 @@ import ShiSecretsKit
 // See: features/shi-secrets-session-management-2026-05-21.md §Wave 1
 
 /// Errors surfaced by a BWClient implementation.
-public enum BWClientError: Swift.Error, Sendable, Equatable {
+public enum BWClientError: LocalizedError, Sendable, Equatable, CustomStringConvertible {
     case sessionInvalidated
     case notStarted
     /// `secret.delete` named an entry the vault doesn't hold.
@@ -52,6 +52,36 @@ public enum BWClientError: Swift.Error, Sendable, Equatable {
     /// Kept for any stale call-sites referencing the old W1/W2 stub path.
     /// No longer thrown by ProductionBWClient as of W3.
     case notImplementedV1_1(call: String)
+    /// The vault, its crypto or the network failed; `reason` is that failure's own text.
+    case vault(reason: String)
+
+    public var description: String {
+        switch self {
+        case .sessionInvalidated: return "sessionInvalidated"
+        case .notStarted: return "notStarted"
+        case .notFound(let name): return "notFound(name: \"\(name)\")"
+        case .notImplementedV1_1(let call): return "notImplementedV1_1(call: \"\(call)\")"
+        case .vault(let reason): return reason
+        }
+    }
+
+    public var errorDescription: String? { description }
+
+    /// Maps any failure below the vault client into this domain.
+    static func wrapping(_ error: any Error) -> BWClientError {
+        (error as? BWClientError) ?? .vault(reason: "\(error)")
+    }
+
+    static func mapping<T>(
+        isolation: isolated (any Actor)? = #isolation,
+        _ body: () async throws -> sending T
+    ) async throws(BWClientError) -> sending T {
+        do {
+            return try await body()
+        } catch {
+            throw wrapping(error)
+        }
+    }
 }
 
 extension VaultAuthRequired {
@@ -79,13 +109,13 @@ extension VaultAuthRequired {
 /// wrapper/dispatch hop). Implementations may mark their conformance
 /// `nonisolated` only if the body is genuinely actor-agnostic.
 public protocol BWClient: BWClientWriteBack, Sendable {
-    func get(name: String) async throws -> [String: String]
+    func get(name: String) async throws(BWClientError) -> [String: String]
     /// W3: Create or replace a vault entry. Plaintext via API-key path.
-    func set(name: String, value: String) async throws
+    func set(name: String, value: String) async throws(BWClientError)
     /// W3: Delete a vault entry by name. No-op if not found.
-    func delete(name: String) async throws
+    func delete(name: String) async throws(BWClientError)
     /// W3: List all vault entry names.
-    func list() async throws -> [String]
+    func list() async throws(BWClientError) -> [String]
     func invalidateSession() async
     var isSessionValid: Bool { get async }
     /// Review finding U5 — monotonic counter bumped on every
@@ -104,7 +134,7 @@ public protocol BWClient: BWClientWriteBack, Sendable {
     /// Never stores the password; the derived SymmetricKeyPair lives only
     /// in memory for the life of the broker process.
     /// Throws VaultUnlockError on wrong password or missing account key.
-    func unlock(masterPassword: String, email: String) async throws
+    func unlock(masterPassword: String, email: String) async throws(BWClientError)
 
     /// True once unlock(masterPassword:email:) has succeeded and the
     /// derived key is held in memory.
@@ -115,12 +145,12 @@ public protocol BWClient: BWClientWriteBack, Sendable {
     /// Drop the vault key from memory AND from the custody store.
     /// After this call, isVaultUnlocked is false and the operator must
     /// re-type the master password to re-unlock.
-    func lock() async throws
+    func lock() async throws(BWClientError)
 
     /// Drop the vault key from memory ONLY — custody store preserved.
     /// Used by the device-lock path so unlock can restore the key from
     /// custody without a master-password prompt.
-    func lockMemoryOnly() async throws
+    func lockMemoryOnly() async throws(BWClientError)
 
     // MARK: - Status (spec 7c2e9a14 W4, BR-07, BR-08)
 
@@ -138,30 +168,30 @@ public protocol BWClient: BWClientWriteBack, Sendable {
     /// `dryRun=true` (the default) reports what would be done without writing.
     /// `dryRun=false` writes each plaintext cipher back as an EncString.
     /// Throws VaultReencryptError.partialFailure if any single item fails.
-    func reEncryptLegacyPlaintext(dryRun: Bool) async throws -> VaultReencryptResult
+    func reEncryptLegacyPlaintext(dryRun: Bool) async throws(BWClientError) -> VaultReencryptResult
 
     /// Backed-up, verified, rollback-safe re-encrypt. `apply == false` only counts.
-    func safeReencrypt(apply: Bool) async throws -> SafeReencryptReport
+    func safeReencrypt(apply: Bool) async throws(BWClientError) -> SafeReencryptReport
 
     /// Read-only counts of the vault. Writes nothing.
-    func vaultAudit() async throws -> VaultAuditReport
+    func vaultAudit() async throws(BWClientError) -> VaultAuditReport
 
     /// The re-encrypt rehearsed on an in-memory copy of the vault. Server is read only.
-    func rehearseOnCopy(backupURL: URL) async throws -> VaultRehearsalReport
+    func rehearseOnCopy(backupURL: URL) async throws(BWClientError) -> VaultRehearsalReport
 }
 
 extension BWClient {
     /// Conformers without a real vault have nothing to protect; they report not wired.
-    public func safeReencrypt(apply: Bool) async throws -> SafeReencryptReport {
-        throw VaultReencryptError.notWired
+    public func safeReencrypt(apply: Bool) async throws(BWClientError) -> SafeReencryptReport {
+        throw .wrapping(VaultReencryptError.notWired)
     }
 
-    public func vaultAudit() async throws -> VaultAuditReport {
-        throw VaultReencryptError.notWired
+    public func vaultAudit() async throws(BWClientError) -> VaultAuditReport {
+        throw .wrapping(VaultReencryptError.notWired)
     }
 
-    public func rehearseOnCopy(backupURL: URL) async throws -> VaultRehearsalReport {
-        throw VaultReencryptError.notWired
+    public func rehearseOnCopy(backupURL: URL) async throws(BWClientError) -> VaultRehearsalReport {
+        throw .wrapping(VaultReencryptError.notWired)
     }
 }
 
@@ -196,25 +226,25 @@ public actor InMemoryBWClient: BWClient {
     }
 
     /// Reads a vault entry by name from the in-memory fake vault.
-    public func get(name: String) async throws -> [String: String] {
+    public func get(name: String) async throws(BWClientError) -> [String: String] {
         guard sessionValid else { throw BWClientError.sessionInvalidated }
         return fakeVault[name] ?? [:]
     }
 
     /// W3: Create or replace a vault entry in the in-memory fake vault.
-    public func set(name: String, value: String) async throws {
+    public func set(name: String, value: String) async throws(BWClientError) {
         guard sessionValid else { throw BWClientError.sessionInvalidated }
         fakeVault[name] = ["value": value]
     }
 
     /// W3: Delete a vault entry from the in-memory fake vault.
-    public func delete(name: String) async throws {
+    public func delete(name: String) async throws(BWClientError) {
         guard sessionValid else { throw BWClientError.sessionInvalidated }
         fakeVault.removeValue(forKey: name)
     }
 
     /// W3: List all vault entry names in the in-memory fake vault.
-    public func list() async throws -> [String] {
+    public func list() async throws(BWClientError) -> [String] {
         guard sessionValid else { throw BWClientError.sessionInvalidated }
         return Array(fakeVault.keys)
     }
@@ -256,9 +286,9 @@ public actor InMemoryBWClient: BWClient {
 
     /// Fake unlock — accepts any non-empty password. An empty password
     /// simulates a wrong-password failure (VaultUnlockError.locked).
-    public func unlock(masterPassword: String, email: String) async throws {
+    public func unlock(masterPassword: String, email: String) async throws(BWClientError) {
         guard !masterPassword.isEmpty else {
-            throw VaultUnlockError.locked
+            throw .wrapping(VaultUnlockError.locked)
         }
         _vaultUnlocked = true
     }
@@ -267,12 +297,12 @@ public actor InMemoryBWClient: BWClient {
     public var isVaultUnlocked: Bool { _vaultUnlocked }
 
     /// drop the vault key. In-memory only (no custody in test double).
-    public func lock() async throws {
+    public func lock() async throws(BWClientError) {
         _vaultUnlocked = false
     }
 
     /// device-lock path — same as lock() for in-memory (no custody to preserve).
-    public func lockMemoryOnly() async throws {
+    public func lockMemoryOnly() async throws(BWClientError) {
         _vaultUnlocked = false
     }
 
@@ -280,7 +310,7 @@ public actor InMemoryBWClient: BWClient {
     public var lockReason: String? { nil }
 
     /// reEncryptLegacyPlaintext: no-op for in-memory vault (no Vaultwarden ciphers to scan).
-    public func reEncryptLegacyPlaintext(dryRun: Bool) async throws -> VaultReencryptResult {
+    public func reEncryptLegacyPlaintext(dryRun: Bool) async throws(BWClientError) -> VaultReencryptResult {
         return VaultReencryptResult(count: 0, failures: [:])
     }
 
@@ -322,54 +352,59 @@ public actor ProductionBWClient: BWClient {
 
     /// Fetch a vault entry by name (item display name).
     /// Delegates to VaultwardenClient.listSecrets() + fetchSecret(id:).
-    public func get(name: String) async throws -> [String: String] {
+    public func get(name: String) async throws(BWClientError) -> [String: String] {
         guard _sessionValid, let vc = vaultClient else {
             throw BWClientError.sessionInvalidated
         }
         // Find the cipher id by name.
-        let list = try await vc.listSecrets()
-        guard let entry = list.first(where: { $0["name"] == name }),
-              let id = entry["id"] else {
-            return [:]
+        return try await BWClientError.mapping {
+            let list = try await vc.listSecrets()
+            guard let entry = list.first(where: { $0["name"] == name }),
+                  let id = entry["id"] else {
+                return [:]
+            }
+            return try await vc.fetchSecret(id: id)
         }
-        return try await vc.fetchSecret(id: id)
     }
 
     /// W3: Create or replace a vault entry. Uses upsert semantics:
     /// if a cipher with the same name already exists, delete it first.
-    public func set(name: String, value: String) async throws {
+    public func set(name: String, value: String) async throws(BWClientError) {
         guard _sessionValid, let vc = vaultClient else {
             throw BWClientError.sessionInvalidated
         }
         // Upsert: delete existing cipher with the same name if present.
-        let existingList = try await vc.listSecrets()
-        if let existing = existingList.first(where: { $0["name"] == name }),
-           let id = existing["id"] {
-            try await vc.deleteCipher(id: id)
+        try await BWClientError.mapping {
+            let existingList = try await vc.listSecrets()
+            if let existing = existingList.first(where: { $0["name"] == name }),
+               let id = existing["id"] {
+                try await vc.deleteCipher(id: id)
+            }
+            _ = try await vc.createCipher(name: name, value: value)
         }
-        _ = try await vc.createCipher(name: name, value: value)
     }
 
     /// W3: Delete a vault entry by name. No-op if not found.
-    public func delete(name: String) async throws {
+    public func delete(name: String) async throws(BWClientError) {
         guard _sessionValid, let vc = vaultClient else {
             throw BWClientError.sessionInvalidated
         }
-        let list = try await vc.listSecrets()
-        guard let entry = list.first(where: { $0["name"] == name }),
-              let id = entry["id"] else {
-            throw BWClientError.notFound(name: name)
+        try await BWClientError.mapping {
+            let list = try await vc.listSecrets()
+            guard let entry = list.first(where: { $0["name"] == name }),
+                  let id = entry["id"] else {
+                throw BWClientError.notFound(name: name)
+            }
+            try await vc.deleteCipher(id: id)
         }
-        try await vc.deleteCipher(id: id)
     }
 
     /// W3: List all vault entry names.
-    public func list() async throws -> [String] {
+    public func list() async throws(BWClientError) -> [String] {
         guard _sessionValid, let vc = vaultClient else {
             throw BWClientError.sessionInvalidated
         }
-        let items = try await vc.listSecrets()
-        return items.compactMap { $0["name"] }
+        return try await BWClientError.mapping { try await vc.listSecrets().compactMap { $0["name"] } }
     }
 
     /// Driver write-back via BWClientWriteBack. Uses `set` semantics:
@@ -398,11 +433,11 @@ public actor ProductionBWClient: BWClient {
     /// Requires that wire(client:) has already been called (i.e. the broker
     /// has an authenticated session). A wrong master password fails as
     /// macMismatch — the server does not know the password.
-    public func unlock(masterPassword: String, email: String) async throws {
+    public func unlock(masterPassword: String, email: String) async throws(BWClientError) {
         guard _sessionValid, let vc = vaultClient else {
             throw BWClientError.sessionInvalidated
         }
-        try await vc.unlock(masterPassword: masterPassword, email: email)
+        try await BWClientError.mapping { try await vc.unlock(masterPassword: masterPassword, email: email) }
     }
 
     /// True once unlock succeeded and the derived key is in memory.
@@ -414,14 +449,14 @@ public actor ProductionBWClient: BWClient {
     }
 
     /// drop the vault key from memory AND from the custody store.
-    public func lock() async throws {
+    public func lock() async throws(BWClientError) {
         guard let vc = vaultClient else { return }
         await vc.lockVault()
     }
 
     /// device-lock path — drop the vault key from memory ONLY.
     /// Custody file is preserved so device-unlock can restore without a password.
-    public func lockMemoryOnly() async throws {
+    public func lockMemoryOnly() async throws(BWClientError) {
         guard let vc = vaultClient else { return }
         await vc.lockVaultMemoryOnly()
     }
@@ -468,27 +503,27 @@ public actor ProductionBWClient: BWClient {
     }
 
     /// reEncryptLegacyPlaintext: delegates to VaultwardenClient.reEncryptLegacyPlaintext.
-    public func reEncryptLegacyPlaintext(dryRun: Bool) async throws -> VaultReencryptResult {
+    public func reEncryptLegacyPlaintext(dryRun: Bool) async throws(BWClientError) -> VaultReencryptResult {
         guard let vc = vaultClient else {
-            throw VaultReencryptError.notWired
+            throw .wrapping(VaultReencryptError.notWired)
         }
-        let report = try await vc.reEncryptLegacyPlaintext(dryRun: dryRun)
+        let report = try await BWClientError.mapping { try await vc.reEncryptLegacyPlaintext(dryRun: dryRun) }
         return VaultReencryptResult(count: report.rewritten, failures: report.failures)
     }
 
-    public func vaultAudit() async throws -> VaultAuditReport {
-        guard let vc = vaultClient else { throw VaultReencryptError.notWired }
-        return try await vc.vaultAudit()
+    public func vaultAudit() async throws(BWClientError) -> VaultAuditReport {
+        guard let vc = vaultClient else { throw .wrapping(VaultReencryptError.notWired) }
+        return try await BWClientError.mapping { try await vc.vaultAudit() }
     }
 
-    public func rehearseOnCopy(backupURL: URL) async throws -> VaultRehearsalReport {
-        guard let vc = vaultClient else { throw VaultReencryptError.notWired }
-        return try await vc.rehearseOnCopy(backupURL: backupURL)
+    public func rehearseOnCopy(backupURL: URL) async throws(BWClientError) -> VaultRehearsalReport {
+        guard let vc = vaultClient else { throw .wrapping(VaultReencryptError.notWired) }
+        return try await BWClientError.mapping { try await vc.rehearseOnCopy(backupURL: backupURL) }
     }
 
-    public func safeReencrypt(apply: Bool) async throws -> SafeReencryptReport {
-        guard let vc = vaultClient else { throw VaultReencryptError.notWired }
+    public func safeReencrypt(apply: Bool) async throws(BWClientError) -> SafeReencryptReport {
+        guard let vc = vaultClient else { throw .wrapping(VaultReencryptError.notWired) }
         let backups = SecretsPaths.vaultBackups()
-        return try await vc.safeReencrypt(apply: apply, backupDirectory: backups)
+        return try await BWClientError.mapping { try await vc.safeReencrypt(apply: apply, backupDirectory: backups) }
     }
 }

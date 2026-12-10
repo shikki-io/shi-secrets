@@ -66,23 +66,23 @@ struct BWClientRaceTests {
             }
         }
 
-        func get(name: String) async throws -> [String: String] {
+        func get(name: String) async throws(BWClientError) -> [String: String] {
             throw BWClientError.sessionInvalidated
         }
 
-        func set(name: String, value: String) async throws {
+        func set(name: String, value: String) async throws(BWClientError) {
             throw BWClientError.sessionInvalidated
         }
 
-        func delete(name: String) async throws {
+        func delete(name: String) async throws(BWClientError) {
             throw BWClientError.sessionInvalidated
         }
 
-        func list() async throws -> [String] {
+        func list() async throws(BWClientError) -> [String] {
             throw BWClientError.sessionInvalidated
         }
 
-        func update(name: String, fields: [String: String]) async throws {
+        func update(name: String, fields: [String: String]) async throws(BWClientError) {
             throw BWClientError.sessionInvalidated
         }
 
@@ -90,13 +90,13 @@ struct BWClientRaceTests {
             _sessionEpoch &+= 1
         }
 
-        func unlock(masterPassword: String, email: String) async throws {}
+        func unlock(masterPassword: String, email: String) async throws(BWClientError) {}
         var isVaultUnlocked: Bool { false }
-        func lock() async throws {}
-        func lockMemoryOnly() async throws {}
+        func lock() async throws(BWClientError) {}
+        func lockMemoryOnly() async throws(BWClientError) {}
         var lockReason: String? { nil }
         var custodyBackend: String? { nil }
-        func reEncryptLegacyPlaintext(dryRun: Bool) async throws -> VaultReencryptResult {
+        func reEncryptLegacyPlaintext(dryRun: Bool) async throws(BWClientError) -> VaultReencryptResult {
             VaultReencryptResult(count: 0, failures: [:])
         }
     }
