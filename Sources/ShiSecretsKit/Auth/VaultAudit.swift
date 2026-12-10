@@ -83,3 +83,39 @@ public enum VaultAudit {
         }
     }
 }
+
+/// The re-encrypt rehearsed on an in-memory copy of the vault. The server is
+/// only ever read.
+public struct VaultRehearsalReport: Sendable, Codable, Equatable {
+    public let before: VaultAuditReport
+    public let dryRun: SafeReencryptReport
+    public let applied: SafeReencryptReport
+    public let after: VaultAuditReport
+
+    public var succeeded: Bool {
+        dryRun.expectedFailures == 0 && applied.succeeded && after.overall.plaintext == 0
+            && after.overall.errors == before.overall.errors
+    }
+
+    /// Counts only.
+    public func lines() -> [String] {
+        ["Rehearsal on an in-memory copy. Nothing was written to the vault server.", "", "Before:"]
+            + before.lines().map { "  " + $0 }
+            + ["", "Dry run: would re-encrypt \(dryRun.reencrypted), expected failures \(dryRun.expectedFailures)",
+               "Apply on the copy: re-encrypted \(applied.reencrypted), failures \(applied.failures.count), rolled back \(applied.rolledBack)",
+               "Backup verified \(applied.backupVerified), restore tested on a copy \(applied.restoreTestedOnCopy)",
+               "", "After (copy):"]
+            + after.lines().map { "  " + $0 }
+            + ["", "Result: \(succeeded ? "OK" : "NOT OK")"]
+    }
+
+    public static func run(copyOf vault: any CipherVault, keys: SymmetricKeyPair, backupURL: URL) async throws -> VaultRehearsalReport {
+        let copy = InMemoryCipherVault(try await vault.listRaw())
+        let runner = SafeReencrypt(vault: copy, keys: keys)
+        let before = try await VaultAudit.run(vault: copy, keys: keys)
+        let dryRun = try await runner.dryRun()
+        let applied = try await runner.apply(backupURL: backupURL)
+        let after = try await VaultAudit.run(vault: copy, keys: keys)
+        return VaultRehearsalReport(before: before, dryRun: dryRun, applied: applied, after: after)
+    }
+}

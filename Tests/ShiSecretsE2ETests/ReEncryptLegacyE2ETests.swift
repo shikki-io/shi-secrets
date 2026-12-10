@@ -66,4 +66,42 @@ struct ReEncryptLegacyE2ETests {
         let backup = try #require(applied.backupPath)
         #expect(backup.hasPrefix(sandbox.home), "test runs never write backups into the real home")
     }
+
+    @Test("--rehearse-copy reports counts from a copy and leaves the server untouched")
+    func rehearsalNeverWritesTheServer() async throws {
+        let sandbox = try BrokerSandbox(scope: "rehearse-copy")
+        defer { sandbox.cleanUp() }
+        let output = sandbox.directory.appendingPathComponent("rehearsal.out")
+        let passwordFile = sandbox.directory.appendingPathComponent("pw")
+        try Self.password.write(to: passwordFile, atomically: true, encoding: .utf8)
+
+        let server = try FakeVaultwardenServer(
+            clientID: "e2e-copy-id", clientSecret: "e2e-copy-secret-xxxx",
+            masterPassword: Self.password, email: Self.email
+        )
+        try await server.start()
+        defer { server.stop() }
+        for i in 1...2 { _ = server.seedPlaintextCipher(name: "copy-name-\(i)", notes: "copy-value-\(i)") }
+
+        let binaryPath = try await VaultCustodyE2ETests.resolveBinary()
+        let env = sandbox.brokerEnvironment(
+            clientID: "e2e-copy-id", clientSecret: "e2e-copy-secret-xxxx", vaultPort: server.port
+        )
+        let process = try DetachedProcess(
+            ["/bin/sh", "-c", "\"$0\" --rehearse-copy --dry-run --email \"$1\" --password-stdin < \"$2\"",
+             binaryPath, Self.email, passwordFile.path],
+            environment: env,
+            output: .file(output)
+        )
+        let code = await process.exitCode()
+        let text = (try? String(contentsOf: output, encoding: .utf8)) ?? ""
+
+        #expect(code == 0, "output: \(text)")
+        #expect(text.contains("all: total=2 plaintext=2 encrypted=0 errors=0"))
+        #expect(text.contains("all: total=2 plaintext=0 encrypted=2 errors=0"))
+        #expect(!text.contains("copy-name") && !text.contains("copy-value"))
+        #expect(throws: (any Error).self, "the server still holds the plaintext items") {
+            try server.assertCiphersAreEncrypted()
+        }
+    }
 }

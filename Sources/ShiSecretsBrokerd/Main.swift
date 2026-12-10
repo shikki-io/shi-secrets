@@ -59,6 +59,10 @@ struct BrokerMain {
         let cliArgs = Array(CommandLine.arguments.dropFirst())
         let devArgs = DevModeArgs.parse(cliArgs)
 
+        if cliArgs.contains("--rehearse-copy") {
+            exit(await RehearseCopy.run(arguments: cliArgs))
+        }
+
         // Signal handlers go in before bootstrap so a SIGTERM while sealed is
         // honoured, and so the sender of every stop request is recorded.
         StopSignal.install {

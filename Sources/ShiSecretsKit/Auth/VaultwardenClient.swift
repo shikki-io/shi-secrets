@@ -1047,6 +1047,13 @@ extension VaultwardenClient {
         }
     }
 
+    /// Audit, dry run and re-encrypt on an in-memory copy. GET only against the server.
+    public func rehearseOnCopy(backupURL: URL) async throws -> VaultRehearsalReport {
+        try await VaultRehearsalReport.run(
+            copyOf: LiveCipherVault(client: self), keys: try await vaultKey.require(), backupURL: backupURL
+        )
+    }
+
     /// Read-only counts by type and by plaintext / encrypted / error.
     public func vaultAudit() async throws -> VaultAuditReport {
         try await VaultAudit.run(vault: LiveCipherVault(client: self), keys: try await vaultKey.require())
