@@ -23,6 +23,9 @@ let package = Package(
         .library(name: "ShiSecrets", targets: ["ShiSecrets"]),
         .executable(name: "shi-secrets-brokerd", targets: ["ShiSecretsBrokerd"]),
         .executable(name: "shi-admin-key-ceremony", targets: ["AdminKeyCeremony"]),
+        .executable(name: "hanko", targets: ["HankoCLI"]),
+        .executable(name: "hanko-mcp", targets: ["HankoMCP"]),
+        .executable(name: "hankod", targets: ["HankoDaemonExec"]),
     ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-crypto.git", from: "4.5.2"),
@@ -63,6 +66,7 @@ let package = Package(
             name: "ShiSecretsClient",
             dependencies: [
                 "ShiSecretsKit",
+                .product(name: "CoreKit", package: "CoreKit"),
             ]
         ),
         // MARK: - Legacy CLI surface (phases 1-5)
@@ -82,6 +86,10 @@ let package = Package(
                 .product(name: "ShikkiPluginAPI", package: "shikki-plugin-api"),
             ]
         ),
+        // MARK: - shi-hanko shell: CLI, MCP server, daemon name
+        .executableTarget(name: "HankoCLI", dependencies: ["ShiSecrets"]),
+        .executableTarget(name: "HankoMCP", dependencies: ["ShiSecretsClient", "ShiSecretsKit"]),
+        .executableTarget(name: "HankoDaemonExec", dependencies: ["ShiSecretsClient"]),
         // MARK: - Daemon
         .executableTarget(
             name: "ShiSecretsBrokerd",
@@ -142,8 +150,10 @@ let package = Package(
         .testTarget(
             name: "ShiSecretsClientTests",
             dependencies: [
+                "ShiSecrets",
                 "ShiSecretsClient",
                 "ShiSecretsKit",
+                .product(name: "CoreKit", package: "CoreKit"),
             ]
         ),
         .testTarget(

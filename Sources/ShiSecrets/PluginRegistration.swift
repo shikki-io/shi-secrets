@@ -21,6 +21,8 @@ public struct ShiSecretsPlugin: PluginCLISurface {
         "set",
         "status",
         "secrets-to-env",
+        "to-env",
+        "delete",
         "rotate",
         "blast-radius",
         "revoke",
@@ -78,7 +80,14 @@ public struct ShiSecretsPlugin: PluginCLISurface {
             let jsonFlag = args.contains("--json")
             return try await SecretsStatusCommand(json: jsonFlag).run(brokerSocket: socketPath)
 
-        case "secrets-to-env":
+        case "delete":
+            guard let uri = args.first else {
+                fputs("Usage: shi secrets delete <uri>\n", stderr)
+                return 1
+            }
+            return try await SecretsDeleteCommand(uri: uri).run(brokerSocket: socketPath)
+
+        case "secrets-to-env", "to-env":
             // Parse: --secret KEY=<uri> [--secret KEY2=<uri2>] -- <cmd...>
             var secrets: [(envKey: String, uri: String)] = []
             var cmd: [String] = []

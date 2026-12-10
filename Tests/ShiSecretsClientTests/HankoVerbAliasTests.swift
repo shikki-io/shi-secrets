@@ -1,0 +1,100 @@
+import CoreKit
+import Foundation
+import ShiSecrets
+import ShiSecretsClient
+import ShiSecretsKit
+import Testing
+
+private actor RecordingBackend: HankoBackend {
+    private(set) var calls: [String] = []
+    private var values: [String: String] = [:]
+
+    func get(name: String) async throws -> String {
+        calls.append("get \(name)")
+        return values[name] ?? ""
+    }
+
+    func set(name: String, value: String) async throws {
+        calls.append("set \(name)")
+        values[name] = value
+    }
+
+    func list(filter: String?) async throws -> [VaultEntryRef] {
+        calls.append("list \(filter ?? "-")")
+        return values.keys.sorted().map {
+            VaultEntryRef(
+                name: $0, scope: "ci", tier: .hot, usageState: .hot,
+                lastRotated: Date(timeIntervalSince1970: 0), rotationDue: Date(timeIntervalSince1970: 0)
+            )
+        }
+    }
+
+    func delete(name: String) async throws {
+        calls.append("delete \(name)")
+        values[name] = nil
+    }
+}
+
+@Suite("hanko shell: shi secrets verbs resolve through the hanko interface")
+struct HankoShellTests {
+
+    @Test("get, set, list, delete and to-env are hanko verbs, under both spellings of to-env")
+    func verbs() {
+        for verb in ["get", "set", "list", "delete", "to-env"] {
+            #expect(HankoVerb(secretsSubVerb: verb) != nil, "\(verb)")
+            #expect(ShiSecretsPlugin.subVerbs.contains(verb), "shi secrets \(verb) is registered")
+        }
+        #expect(HankoVerb(secretsSubVerb: "secrets-to-env") == .toEnv)
+        #expect(HankoVerb(secretsSubVerb: "rotate") == nil)
+    }
+
+    @Test("the client behind shi secrets sends set, get, list and delete through hanko, same names as before")
+    func clientGoesThroughHanko() async throws {
+        let backend = RecordingBackend()
+        let client = ShiSecretsAPIClient(hanko: Hanko(backend: backend))
+        let uri = try ShiSecretURI.parse("shi-secret://ci/token")
+
+        try await client.set(uri: uri, value: "v1")
+        #expect(try await client.resolveValue(uri: uri) == "v1")
+        #expect(try await client.listURIs(namespace: "ci") == ["shi-secret://ci/token"])
+        try await client.delete(uri: uri)
+        #expect(try await client.listURIs(namespace: nil) == [])
+
+        #expect(await backend.calls == ["set ci/token", "get ci/token", "list ci/*", "delete ci/token", "list -"])
+    }
+
+    @Test("MCP refuses every tool without an agent token and never reaches the backend")
+    func mcpNeedsToken() async throws {
+        let backend = RecordingBackend()
+        let server = HankoMCPServer(hanko: Hanko(backend: backend), hasAgentToken: false)
+        let reply = try #require(await server.handle(
+            #"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"hanko_get","arguments":{"uri":"shi-secret://ci/token"}}}"#
+        ))
+        #expect(reply.contains(#""isError":true"#))
+        #expect(await backend.calls.isEmpty)
+    }
+
+    @Test("MCP with a token lists the four tools and reads through hanko")
+    func mcpReads() async throws {
+        let backend = RecordingBackend()
+        try await backend.set(name: "ci/token", value: "from-backend")
+        let server = HankoMCPServer(hanko: Hanko(backend: backend), hasAgentToken: true)
+
+        let tools = try #require(await server.handle(#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#))
+        for tool in ["hanko_list", "hanko_get", "hanko_set", "hanko_delete"] { #expect(tools.contains(tool)) }
+
+        let reply = try #require(await server.handle(
+            #"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"hanko_get","arguments":{"uri":"shi-secret://ci/token"}}}"#
+        ))
+        #expect(reply.contains("from-backend"))
+        #expect(await server.handle(#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#) == nil)
+    }
+
+    @Test("hankod runs the core binary beside it, under the build or the installed name")
+    func daemonCore() {
+        let hankod = URL(filePath: PathVocabulary.filesystemRoot).appending(components: "opt", "hankod")
+        let installed = hankod.deletingLastPathComponent().appending(component: "shikki-secrets-brokerd")
+        #expect(HankoDaemon.core(beside: hankod, isExecutable: { $0 == installed.path }) == installed)
+        #expect(HankoDaemon.core(beside: hankod, isExecutable: { _ in false }) == nil)
+    }
+}
