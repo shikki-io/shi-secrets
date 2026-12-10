@@ -1,0 +1,21 @@
+# Non-vault e2e scope: kagami runs the broker process end to end.
+# The vault-live scope stays operator-machine only (scripts/beta-vault-live.sh).
+#
+# darwin/arm64, not a container: kagami has no Linux build yet (the published
+# ghcr.io/obyw-one/kagami-runner image is ansible/molecule and carries no
+# kagami binary), and the broker is macOS-only. The darwin agent uses the local
+# backend, so the step runs in the checked-out workspace with kagami on PATH.
+
+when:
+  - event: [pull_request, manual]
+  - event: push
+    branch: [main, develop]
+
+labels:
+  platform: darwin/arm64
+
+steps:
+  kagami-e2e-no-vault:
+    image: bash
+    commands:
+      - kagami test --strict --scope ShiSecretsBrokerProcessE2E
