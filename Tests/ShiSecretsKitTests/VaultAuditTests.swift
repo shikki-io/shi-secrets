@@ -16,7 +16,7 @@ struct VaultAuditTests {
         var object: [String: JSONValue] = ["id": .string(id), "type": .int(Int64(type))]
         if let name { object["name"] = .string(name) }
         if let notes { object["notes"] = .string(notes) }
-        return RawCipher(id: id, json: try JSONEncoder().encode(JSONValue.object(object)))
+        return RawCipher(id: id, json: try JSONEncoder.secrets.encode(JSONValue.object(object)))
     }
 
     private func enc(_ text: String, _ pair: SymmetricKeyPair? = nil) throws -> String {
@@ -47,7 +47,7 @@ struct VaultAuditTests {
     func noNames() async throws {
         let report = try await VaultAudit.run(vault: try fixture(), keys: keys)
         let text = report.lines().joined(separator: "\n")
-            + String(decoding: try JSONEncoder().encode(report), as: UTF8.self)
+            + String(decoding: try JSONEncoder.secrets.encode(report), as: UTF8.self)
 
         for secret in ["visible-name", "plain-name", "plain-value"] { #expect(!text.contains(secret)) }
     }

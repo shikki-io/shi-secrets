@@ -46,7 +46,7 @@ struct SafeReencryptTests {
             "login": .object(["username": .string("u-\(id)")]),
         ]
         if let notes { object["notes"] = .string(notes) }
-        return RawCipher(id: id, json: try! JSONEncoder().encode(JSONValue.object(object)))
+        return RawCipher(id: id, json: try! JSONEncoder.secrets.encode(JSONValue.object(object)))
     }
 
     private func encrypted(_ id: String, _ plain: String) throws -> RawCipher {
@@ -169,7 +169,7 @@ struct SafeReencryptTests {
         let vault = FlakyVault(try fixture(), failPutOn: "p1")
         let report = try await SafeReencrypt(vault: vault, keys: keys).apply(backupURL: try backupURL("safe-reencrypt-opaque"))
 
-        let text = (report.lines().joined(separator: "\n") + String(decoding: try JSONEncoder().encode(report), as: UTF8.self)).lowercased()
+        let text = (report.lines().joined(separator: "\n") + String(decoding: try JSONEncoder.secrets.encode(report), as: UTF8.self)).lowercased()
         for secret in ["alpha-name", "alpha-notes", "beta-name", "delta-name", "u-p1"] { #expect(!text.contains(secret)) }
         #expect(report.failures.keys.allSatisfy { $0.count == 8 })
     }

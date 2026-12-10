@@ -34,9 +34,9 @@ let package = Package(
         // TEST-ONLY: HTTP server for FakeVaultwardenServer in ShiSecretsE2ETests.
         // Never linked into the broker binary or any library product.
         .package(url: "https://github.com/vapor/vapor.git", from: "4.99.0"),
-        // Subprocess primitives (timeouts, process groups) — no raw Process in kit or tests.
+        // WHY: subprocesses go through ShellKit, which owns timeouts and process groups.
         .package(url: "https://github.com/shikki-io/ShellKit.git", from: "0.4.0"),
-        // TEST-ONLY: TestScratch, the fleet's test-path SSoT (ShikkiMCP#10 review).
+        // WHY: only test targets link it, for TestScratch and TestPackagePaths.
         .package(url: "https://github.com/FJ-Studios/CoreKit.git", from: "0.9.2"),
     ],
     targets: [
@@ -124,7 +124,7 @@ let package = Package(
         // MARK: - Tests
         .testTarget(
             name: "AdminKeyCeremonyTests",
-            dependencies: []
+            dependencies: [.product(name: "CoreKitTestSupport", package: "CoreKit")]
         ),
         .testTarget(
             name: "ShiSecretsKitTests",
