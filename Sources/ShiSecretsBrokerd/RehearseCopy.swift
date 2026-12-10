@@ -15,6 +15,19 @@ import Glibc
 /// loopback test server instead of the real one.
 enum RehearseCopy {
 
+    /// `--help` output. It exits before anything starts.
+    static let help = """
+    shikki-secrets-brokerd: the shikki secrets daemon.
+
+      --socket <path>   run the daemon on this unix socket
+      --dry-run         run against the loopback test server (tests only)
+      --dev-mode        run with an in-memory seeded vault (development)
+      --rehearse-copy --email <email> [--password-stdin]
+                        read the vault once into memory, re-encrypt that COPY and
+                        print counts. No socket, no write to the vault server.
+      --help, -h        print this and exit
+    """
+
     static func run(arguments: [String]) async -> Int32 {
         guard let index = arguments.firstIndex(of: "--email"), index + 1 < arguments.count else {
             fputs("Usage: shikki-secrets-brokerd --rehearse-copy --email <email> [--password-stdin]\n", stderr)

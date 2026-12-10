@@ -59,6 +59,11 @@ struct BrokerMain {
         let cliArgs = Array(CommandLine.arguments.dropFirst())
         let devArgs = DevModeArgs.parse(cliArgs)
 
+        if cliArgs.contains("--help") || cliArgs.contains("-h") {
+            print(RehearseCopy.help)
+            exit(EXIT_SUCCESS)
+        }
+
         if cliArgs.contains("--rehearse-copy") {
             exit(await RehearseCopy.run(arguments: cliArgs))
         }

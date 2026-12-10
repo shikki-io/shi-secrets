@@ -67,6 +67,28 @@ struct ReEncryptLegacyE2ETests {
         #expect(backup.hasPrefix(sandbox.home), "test runs never write backups into the real home")
     }
 
+    @Test("--help lists --rehearse-copy and exits without starting a daemon")
+    func help() async throws {
+        let sandbox = try BrokerSandbox(scope: "brokerd-help")
+        defer { sandbox.cleanUp() }
+        let socketPath = sandbox.makeSocketPath()
+        let output = sandbox.directory.appending(component: "help.out")
+        let process = try DetachedProcess(
+            [try await VaultCustodyE2ETests.resolveBinary(), "--help", "--dry-run", "--socket", socketPath],
+            environment: ["HOME": sandbox.home],
+            output: .file(output)
+        )
+        defer { _ = process.terminate() }
+        let deadline = Date().addingTimeInterval(20)
+        while process.isRunning, Date() < deadline {
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        try #require(!process.isRunning, "--help must exit, not serve")
+        #expect(await process.exitCode() == 0)
+        #expect(try String(contentsOf: output, encoding: .utf8).contains("--rehearse-copy"))
+        #expect(!FileManager.default.fileExists(atPath: socketPath))
+    }
+
     @Test("--rehearse-copy reports counts from a copy and leaves the server untouched")
     func rehearsalNeverWritesTheServer() async throws {
         let sandbox = try BrokerSandbox(scope: "rehearse-copy")
