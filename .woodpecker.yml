@@ -15,7 +15,7 @@ steps:
   - name: kagami-e2e-no-vault
     image: shikki/kagami-runner:latest
     commands:
-      - kagami test --strict --scope e2e-brokerd-no-vault
+      - kagami test --strict --scope ShiSecretsBrokerProcessE2E
     when:
       event: [pull_request, push]
       branch: [main, develop]
