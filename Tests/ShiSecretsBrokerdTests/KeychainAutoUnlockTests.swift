@@ -9,11 +9,11 @@ import ShiSecretsKit
 /// No test reaches the real Keychain or Touch ID: the store and the gate are
 /// in-memory doubles.
 private struct ApprovingGate: BiometricGate {
-    func authenticate(reason: String) async throws {}
+    func authenticate(reason: String) async throws(MasterPasswordStoreError) {}
 }
 
 private struct DenyingGate: BiometricGate {
-    func authenticate(reason: String) async throws {
+    func authenticate(reason: String) async throws(MasterPasswordStoreError) {
         throw MasterPasswordStoreError.gateDenied("touch id cancelled")
     }
 }

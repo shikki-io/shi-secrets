@@ -50,13 +50,17 @@ public enum AgentDecision: Sendable, Equatable {
     case deny(reason: AuditRow.DenyReason, detail: String)
 }
 
-public enum AgentRegistryError: Error, Sendable, Equatable, CustomStringConvertible {
+public enum AgentRegistryError: LocalizedError, Sendable, Equatable, CustomStringConvertible {
     case invalidName(String)
     case noScopes
     case wildcardNeedsOwnerRole
     case duplicateName(String)
     case invalidTTL
     case invalidScope(String)
+    /// The registry file could not be written.
+    case notSaved(String)
+
+    public var errorDescription: String? { description }
 
     public var description: String {
         switch self {
@@ -66,6 +70,7 @@ public enum AgentRegistryError: Error, Sendable, Equatable, CustomStringConverti
         case .duplicateName(let name): return "an active agent named '\(name)' already exists; revoke it first"
         case .invalidTTL: return "ttl must be positive"
         case .invalidScope(let scope): return "invalid scope '\(scope)'"
+        case .notSaved(let detail): return "the agent registry could not be saved: \(detail)"
         }
     }
 }
@@ -111,7 +116,7 @@ public actor AgentRegistry {
         role: AgentRole = .agent,
         scopes: [String],
         ttl: TimeInterval
-    ) throws -> (identity: AgentIdentity, token: String) {
+    ) throws(AgentRegistryError) -> (identity: AgentIdentity, token: String) {
         guard Self.isValidName(name) else { throw AgentRegistryError.invalidName(name) }
         guard !scopes.isEmpty else { throw AgentRegistryError.noScopes }
         guard ttl > 0 else { throw AgentRegistryError.invalidTTL }
@@ -130,7 +135,7 @@ public actor AgentRegistry {
             tokenHash: Self.hash(token)
         )
         identities.append(identity)
-        do {
+        do throws(AgentRegistryError) {
             try persist()
         } catch {
             identities.removeLast()
@@ -142,7 +147,7 @@ public actor AgentRegistry {
     /// Revokes every active identity with this name. Returns whether one existed.
     /// Throws when the revocation could not be saved: it holds until restart only.
     @discardableResult
-    public func revoke(name: String) throws -> Bool {
+    public func revoke(name: String) throws(AgentRegistryError) -> Bool {
         let now = clock()
         var found = false
         for index in identities.indices where identities[index].name == name && identities[index].revokedAt == nil {
@@ -209,10 +214,14 @@ public actor AgentRegistry {
         SHA256.hash(data: Data(token.utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
-    private func persist() throws {
+    private func persist() throws(AgentRegistryError) {
         guard let url else { return }
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try JSONEncoder.secretsISO8601Pretty.encode(identities).write(to: url, options: .atomic)
-        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        do {
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try JSONEncoder.secretsISO8601Pretty.encode(identities).write(to: url, options: .atomic)
+            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        } catch {
+            throw .notSaved("\(error)")
+        }
     }
 }
