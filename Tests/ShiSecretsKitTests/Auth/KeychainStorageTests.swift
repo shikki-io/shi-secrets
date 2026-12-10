@@ -43,7 +43,7 @@ struct KeychainStorageTests {
     ) -> VaultwardenCredentials {
         VaultwardenCredentials(
             clientID: "user.test-\(UUID().uuidString)",
-            clientSecret: "secret-\(UUID().uuidString)",
+            clientSecret: "secret-\(UUID().uuidString)", // shi-doctor: secret-scan exempt — test fixture
             serverURL: serverURL
         )
     }

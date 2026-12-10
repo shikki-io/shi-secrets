@@ -24,8 +24,8 @@ struct DeviceLockE2ETests {
     // MARK: - Fixtures
 
     static let fixtureClientID     = "e2e-devlock-id"
-    static let fixtureClientSecret = "e2e-devlock-secret-xxxxxxx"
-    static let fixturePassword     = "DevLockMasterPw99!"
+    static let fixtureClientSecret = "e2e-devlock-secret-xxxxxxx" // shi-doctor: secret-scan exempt — test fixture
+    static let fixturePassword     = "DevLockMasterPw99!" // shi-doctor: secret-scan exempt — test fixture
     static let fixtureEmail        = "devlock@e2e.local"
 
     // MARK: - T-02: device lock drops key within 2 s; unlock restores from custody (BR-03, BR-04)

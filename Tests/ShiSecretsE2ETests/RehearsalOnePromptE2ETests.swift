@@ -12,7 +12,7 @@ import Testing
 @Suite("Rehearsal: one prompt, named steps", .serialized, .timeLimit(.minutes(4)))
 struct RehearsalOnePromptE2ETests {
 
-    static let password = "OnePromptMasterPw99!"
+    static let password = "OnePromptMasterPw99!" // shi-doctor: secret-scan exempt — test fixture
     static let email = "one-prompt@e2e.local"
 
     private struct Run {

@@ -50,19 +50,16 @@ struct BootstrapIntegrationTests {
         // Bootstrap.unseal() will throw keychainCredentialsMissing first
         // (no Keychain entry in test env) before reaching key loading.
         // The invariant: no plaintext fallback / silent success.
-        let bootstrap = Bootstrap(env: ["CREDENTIALS_DIRECTORY": dir])
+        let bootstrap = Bootstrap(
+            env: ["CREDENTIALS_DIRECTORY": dir],
+            loadCredentials: { throw KeychainVaultCredentials.KeychainError.itemNotFound }
+        )
         do {
             _ = try await bootstrap.unseal()
-            Issue.record("expected throw — no Keychain entry in test env")
+            Issue.record("expected a throw when no credentials are stored")
         } catch BootstrapError.keychainCredentialsMissing {
-            // Correct: Keychain missing → typed error, no silent fallback.
-            #expect(Bool(true), "keychainCredentialsMissing thrown — no plaintext fallback")
-        } catch BootstrapError.keychainOSError {
-            // Also acceptable: Keychain OS error on headless/CI.
-            #expect(Bool(true), "keychainOSError — Keychain unavailable in CI")
         } catch {
-            // Any throw is acceptable — the point is NO silent success.
-            #expect(Bool(true), "Bootstrap throws rather than silently starting: \(error)")
+            Issue.record("wrong error: \(error)")
         }
     }
 

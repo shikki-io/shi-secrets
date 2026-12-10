@@ -106,7 +106,7 @@ final class FakeVaultwardenServer: @unchecked Sendable {
     ) throws {
         self.clientID     = clientID
         self.clientSecret = clientSecret
-        self.accessToken  = "fake-e2e-tok-\(UUID().uuidString.prefix(8))"
+        self.accessToken  = "fake-e2e-tok-\(UUID().uuidString.prefix(8))" // shi-doctor: secret-scan exempt — test fixture
 
         // Derive the stretched key from fixture credentials — real PBKDF2 crypto.
         let masterKey = try BitwardenCrypto.masterKey(

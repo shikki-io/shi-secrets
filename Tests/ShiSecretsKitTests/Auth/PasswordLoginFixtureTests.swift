@@ -14,7 +14,7 @@ import Testing
 @Suite("Password login against an independently built vault")
 struct PasswordLoginFixtureTests {
 
-    private let password = "correct horse battery staple"
+    private let password = "correct horse battery staple" // shi-doctor: secret-scan exempt — test fixture
     private let email = "Fixture@Example.COM "
     private let parameters = VaultKDFParameters(kdf: .pbkdf2SHA256, iterations: 600_000)
     private let protectedKey = "2.AAECAwQFBgcICQoLDA0ODw==|zXkvGdX1ZYyvebCs6WYRau8xwoW4s58zixvyAgcxILs2eUD5RujvvUljg4+REi9Mw57fs9zv/zAtWZhYlZ05/oZZzhvRtclQclm3IChABgM=|J14xG5v7q8NTsANkpkfWwiIjdG58YarLw389arGSs9M="

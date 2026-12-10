@@ -22,8 +22,8 @@ struct VaultReencryptE2ETests {
     // MARK: - Fixtures
 
     static let fixtureClientID     = "e2e-reencrypt-id"
-    static let fixtureClientSecret = "e2e-reencrypt-secret-xxxxxxx"
-    static let fixturePassword     = "ReencryptMasterPw99!"
+    static let fixtureClientSecret = "e2e-reencrypt-secret-xxxxxxx" // shi-doctor: secret-scan exempt — test fixture
+    static let fixturePassword     = "ReencryptMasterPw99!" // shi-doctor: secret-scan exempt — test fixture
     static let fixtureEmail        = "reencrypt@e2e.local"
 
     // MARK: - T-04: corrupted custody file → vault.status carries lockReason (BR-08)

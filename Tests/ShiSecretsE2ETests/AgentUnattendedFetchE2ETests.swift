@@ -12,7 +12,7 @@ import Testing
 @Suite("AgentUnattendedFetchE2ETests", .serialized, .timeLimit(.minutes(4)))
 struct AgentUnattendedFetchE2ETests {
 
-    static let password = "AgentMasterPw99!"
+    static let password = "AgentMasterPw99!" // shi-doctor: secret-scan exempt — test fixture
     static let email = "agent@e2e.local"
 
     @Test("scoped token reads in scope with zero operator action, is denied outside it, and every read is audited")
@@ -37,7 +37,7 @@ struct AgentUnattendedFetchE2ETests {
         let agent = try await seed.add(name: "ci-bot", scopes: ["ci/**"], ttl: 600)
 
         let server = try FakeVaultwardenServer(
-            clientID: "e2e-agent-id", clientSecret: "e2e-agent-secret-xxxx",
+            clientID: "e2e-agent-id", clientSecret: "e2e-agent-secret-xxxx", // shi-doctor: secret-scan exempt — test fixture
             masterPassword: Self.password, email: Self.email
         )
         try await server.start()
@@ -45,7 +45,7 @@ struct AgentUnattendedFetchE2ETests {
 
         let binaryPath = try await VaultCustodyE2ETests.resolveBinary()
         var env = sandbox.brokerEnvironment(
-            clientID: "e2e-agent-id", clientSecret: "e2e-agent-secret-xxxx",
+            clientID: "e2e-agent-id", clientSecret: "e2e-agent-secret-xxxx", // shi-doctor: secret-scan exempt — test fixture
             vaultPort: server.port, socketPath: socketPath
         )
         env["SHIKKI_E2E_AGENTS_FILE"] = agentsFile.path

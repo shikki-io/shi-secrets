@@ -15,8 +15,8 @@ import Testing
 struct BrokerStopSenderE2ETests {
 
     static let clientID = "e2e-stop-id"
-    static let clientSecret = "e2e-stop-secret-xxxxxxx"
-    static let password = "StopSenderMasterPw99!"
+    static let clientSecret = "e2e-stop-secret-xxxxxxx" // shi-doctor: secret-scan exempt — test fixture
+    static let password = "StopSenderMasterPw99!" // shi-doctor: secret-scan exempt — test fixture
     static let email = "stop@e2e.local"
 
     @Test("SIGTERM from this process is logged with its pid, and the broker exits 0")

@@ -11,7 +11,7 @@ import Testing
 @Suite("ReEncryptLegacyE2ETests", .serialized, .timeLimit(.minutes(4)))
 struct ReEncryptLegacyE2ETests {
 
-    static let password = "LegacyMasterPw99!"
+    static let password = "LegacyMasterPw99!" // shi-doctor: secret-scan exempt — test fixture
     static let email = "legacy@e2e.local"
 
     @Test("audit, dry run, apply: plaintext 3 to 0, errors 0, items read back, backup kept in the broker's HOME")
@@ -21,7 +21,7 @@ struct ReEncryptLegacyE2ETests {
         let socketPath = sandbox.makeSocketPath()
 
         let server = try FakeVaultwardenServer(
-            clientID: "e2e-legacy-id", clientSecret: "e2e-legacy-secret-xxxx",
+            clientID: "e2e-legacy-id", clientSecret: "e2e-legacy-secret-xxxx", // shi-doctor: secret-scan exempt — test fixture
             masterPassword: Self.password, email: Self.email
         )
         try await server.start()
@@ -30,7 +30,7 @@ struct ReEncryptLegacyE2ETests {
 
         let binaryPath = try await VaultCustodyE2ETests.resolveBinary()
         let env = sandbox.brokerEnvironment(
-            clientID: "e2e-legacy-id", clientSecret: "e2e-legacy-secret-xxxx",
+            clientID: "e2e-legacy-id", clientSecret: "e2e-legacy-secret-xxxx", // shi-doctor: secret-scan exempt — test fixture
             vaultPort: server.port, socketPath: socketPath
         )
         let broker = try sandbox.launchBroker(binaryPath: binaryPath, socketPath: socketPath, environment: env)
@@ -97,7 +97,7 @@ struct ReEncryptLegacyE2ETests {
         try Self.password.write(to: passwordFile, atomically: true, encoding: .utf8)
 
         let server = try FakeVaultwardenServer(
-            clientID: "e2e-copy-id", clientSecret: "e2e-copy-secret-xxxx",
+            clientID: "e2e-copy-id", clientSecret: "e2e-copy-secret-xxxx", // shi-doctor: secret-scan exempt — test fixture
             masterPassword: Self.password, email: Self.email
         )
         try await server.start()
@@ -106,7 +106,7 @@ struct ReEncryptLegacyE2ETests {
 
         let binaryPath = try await VaultCustodyE2ETests.resolveBinary()
         let env = sandbox.brokerEnvironment(
-            clientID: "e2e-copy-id", clientSecret: "e2e-copy-secret-xxxx", vaultPort: server.port
+            clientID: "e2e-copy-id", clientSecret: "e2e-copy-secret-xxxx", vaultPort: server.port // shi-doctor: secret-scan exempt — test fixture
         )
         let process = try DetachedProcess(
             ["sh", "-c", "\"$0\" --rehearse-copy --dry-run --email \"$1\" --password-stdin < \"$2\"",

@@ -536,7 +536,7 @@ public actor RotationEngine {
                 llmQueueInsertionOrder.removeAll { $0 == victim }
                 try? await seams.append(
                     signal: .llmQueueSaturated(sessionId: victim, droppedCount: droppedSet.count),
-                    secret: "llm_rotation_queue",
+                    secret: "llm_rotation_queue", // shi-doctor: secret-scan exempt — an audit label
                     outcome: .bypassed,
                     ts: clock.now(),
                     notes: "global cap \(Self.llmQueueMaxSessions) reached; evicted oldest"

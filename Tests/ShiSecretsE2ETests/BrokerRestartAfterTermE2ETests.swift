@@ -72,8 +72,8 @@ struct BrokerRestartAfterTermE2ETests {
         let target = [domain, label].joined(separator: PathVocabulary.wireSeparator)
 
         let server = try FakeVaultwardenServer(
-            clientID: "e2e-restart-id", clientSecret: "e2e-restart-secret-xxxx",
-            masterPassword: "RestartMasterPw99!", email: "restart@e2e.local"
+            clientID: "e2e-restart-id", clientSecret: "e2e-restart-secret-xxxx", // shi-doctor: secret-scan exempt — test fixture
+            masterPassword: "RestartMasterPw99!", email: "restart@e2e.local" // shi-doctor: secret-scan exempt — test fixture
         )
         try await server.start()
         defer { server.stop() }
@@ -83,7 +83,7 @@ struct BrokerRestartAfterTermE2ETests {
             label: label,
             programArguments: [binaryPath, "--dry-run", "--socket", socketPath],
             environmentVariables: sandbox.brokerEnvironment(
-                clientID: "e2e-restart-id", clientSecret: "e2e-restart-secret-xxxx",
+                clientID: "e2e-restart-id", clientSecret: "e2e-restart-secret-xxxx", // shi-doctor: secret-scan exempt — test fixture
                 vaultPort: server.port, socketPath: socketPath
             ),
             keepAlive: true,

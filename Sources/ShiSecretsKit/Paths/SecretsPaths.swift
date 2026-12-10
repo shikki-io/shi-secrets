@@ -8,7 +8,7 @@ public enum SecretsEnvKey: String, EnvironmentKey {
     case e2eAgentsFile = "SHIKKI_E2E_AGENTS_FILE"
     case e2eRotationTickSeconds = "SHIKKI_E2E_ROTATION_TICK_SECONDS"
     case e2eStoredMasterEmail = "SHIKKI_E2E_STORED_MASTER_EMAIL"
-    case e2eStoredMasterPassword = "SHIKKI_E2E_STORED_MASTER_PASSWORD"
+    case e2eStoredMasterPassword = "SHIKKI_E2E_STORED_MASTER_PASSWORD" // shi-doctor: secret-scan exempt — an environment variable name
     case e2eVaultURL = "SHIKKI_E2E_VAULT_URL"
 
     /// The value in the process environment, nil when unset or empty.

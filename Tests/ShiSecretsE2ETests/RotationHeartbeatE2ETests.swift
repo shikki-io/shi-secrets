@@ -19,15 +19,15 @@ struct RotationHeartbeatE2ETests {
         let socketPath = sandbox.makeSocketPath()
 
         let server = try FakeVaultwardenServer(
-            clientID: "e2e-beat-id", clientSecret: "e2e-beat-secret-xxxx",
-            masterPassword: "BeatMasterPw99!", email: "beat@e2e.local"
+            clientID: "e2e-beat-id", clientSecret: "e2e-beat-secret-xxxx", // shi-doctor: secret-scan exempt — test fixture
+            masterPassword: "BeatMasterPw99!", email: "beat@e2e.local" // shi-doctor: secret-scan exempt — test fixture
         )
         try await server.start()
         defer { server.stop() }
 
         let binaryPath = try await VaultCustodyE2ETests.resolveBinary()
         var env = sandbox.brokerEnvironment(
-            clientID: "e2e-beat-id", clientSecret: "e2e-beat-secret-xxxx",
+            clientID: "e2e-beat-id", clientSecret: "e2e-beat-secret-xxxx", // shi-doctor: secret-scan exempt — test fixture
             vaultPort: server.port, socketPath: socketPath
         )
         env["SHIKKI_E2E_ROTATION_TICK_SECONDS"] = "1"

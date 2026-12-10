@@ -24,8 +24,8 @@ struct VaultCustodyE2ETests {
     // MARK: - Fixtures (same as ShiSecretsBrokerProcessE2E)
 
     static let fixtureClientID     = "e2e-custody-id"
-    static let fixtureClientSecret = "e2e-custody-secret-xxxxxxx"
-    static let fixturePassword     = "CustodyMasterPw99!"
+    static let fixtureClientSecret = "e2e-custody-secret-xxxxxxx" // shi-doctor: secret-scan exempt — test fixture
+    static let fixturePassword     = "CustodyMasterPw99!" // shi-doctor: secret-scan exempt — test fixture
     static let fixtureEmail        = "custody@e2e.local"
 
     // MARK: - T-01: unlock persists key; restart opens without password (BR-04)

@@ -21,7 +21,7 @@ private struct DenyingGate: BiometricGate {
 @Suite("Keychain master-password auto-unlock")
 struct KeychainAutoUnlockTests {
 
-    private let entry = MasterPasswordEntry(email: "a@b.c", password: "correct horse battery staple")
+    private let entry = MasterPasswordEntry(email: "a@b.c", password: "correct horse battery staple") // shi-doctor: secret-scan exempt — test fixture
 
     @Test("locked vault + stored password + approving gate: unlocks with zero typed password")
     func unlocks() async {

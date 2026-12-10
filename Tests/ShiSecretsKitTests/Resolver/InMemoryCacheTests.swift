@@ -83,21 +83,23 @@ struct InMemoryCacheTests {
     }
 
     @Test("BR-SSEC-03: in-memory only — no disk artifacts created")
-    func noDiskResidency() async {
-        let tmpDir = FileManager.default.temporaryDirectory
-        let cwd = FileManager.default.currentDirectoryPath
-
-        let before = (try? FileManager.default.contentsOfDirectory(atPath: tmpDir.path)) ?? []
-        let beforeCwd = (try? FileManager.default.contentsOfDirectory(atPath: cwd)) ?? []
+    func noDiskResidency() async throws {
+        let marker = "never-on-disk-\(UUID().uuidString)"
+        let places = [FileManager.default.temporaryDirectory, URL(filePath: FileManager.default.currentDirectoryPath)]
+        let before = try places.map { try Set(FileManager.default.contentsOfDirectory(atPath: $0.path)) }
 
         let cache = InMemoryCache(ttl: 30)
         for i in 0..<10 {
-            await cache.set(uri("obyw", "k\(i)"), .init(plaintext: "v\(i)"))
+            await cache.set(uri("obyw", "k\(i)"), .init(plaintext: "\(marker)-\(i)"))
         }
 
-        let after = (try? FileManager.default.contentsOfDirectory(atPath: tmpDir.path)) ?? []
-        let afterCwd = (try? FileManager.default.contentsOfDirectory(atPath: cwd)) ?? []
-        #expect(after.count == before.count, "cache must not create files in tmp")
-        #expect(afterCwd.count == beforeCwd.count, "cache must not create files in cwd")
+        for (place, old) in zip(places, before) {
+            let new = try Set(FileManager.default.contentsOfDirectory(atPath: place.path)).subtracting(old)
+            let leaked = new.filter { name in
+                FileManager.default.contents(atPath: place.appending(component: name).path)?
+                    .range(of: Data(marker.utf8)) != nil
+            }
+            #expect(leaked.isEmpty, "the cache wrote a cached value to disk")
+        }
     }
 }

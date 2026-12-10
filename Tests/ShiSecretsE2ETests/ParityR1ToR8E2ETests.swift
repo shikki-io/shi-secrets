@@ -16,10 +16,10 @@ import Testing
 @Suite("Parity R1 to R8 against hankod", .serialized, .timeLimit(.minutes(5)))
 struct ParityR1ToR8E2ETests {
 
-    static let password = "ParityMasterPw99!"
+    static let password = "ParityMasterPw99!" // shi-doctor: secret-scan exempt — test fixture
     static let email = "parity@e2e.local"
     static let clientID = "e2e-parity-id"
-    static let clientSecret = "e2e-parity-secret-xxxx"
+    static let clientSecret = "e2e-parity-secret-xxxx" // shi-doctor: secret-scan exempt — test fixture
 
     private struct Daemon {
         let sandbox: BrokerSandbox

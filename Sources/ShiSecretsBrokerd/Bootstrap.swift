@@ -123,15 +123,26 @@ public struct Bootstrap {
     private let fs: FileManager
     /// Optional override for config.yml `vault.server` (for testability).
     private let configYmlVaultServer: String?
+    private let loadCredentials: @Sendable () throws -> VaultwardenCredentials
 
     public init(
         env: [String: String] = ProcessInfo.processInfo.environment,
         fileManager: FileManager = .default,
-        configYmlVaultServer: String? = nil
+        configYmlVaultServer: String? = nil,
+        loadCredentials: @escaping @Sendable () throws -> VaultwardenCredentials = Bootstrap.keychainCredentials
     ) {
         self.env = env
         self.fs = fileManager
         self.configYmlVaultServer = configYmlVaultServer
+        self.loadCredentials = loadCredentials
+    }
+
+    /// The credentials in the login Keychain, after carrying a legacy entry over.
+    /// A failed carry-over is left to `load()` to report.
+    public static let keychainCredentials: @Sendable () throws -> VaultwardenCredentials = {
+        let keychain = KeychainVaultCredentials()
+        try? keychain.migrateLegacyIfPresent()
+        return try keychain.load()
     }
 
     /// Read `vault_url` from `~/.shikki/settings/secrets-brokerd.toml`.
@@ -178,17 +189,9 @@ public struct Bootstrap {
     /// On missing Keychain entry, throws `.keychainCredentialsMissing` with
     /// a message pointing to `shi secrets setup` (W2, task #113).
     public func unseal() async throws -> (vaultClient: VaultwardenClient, signingKey: BrokerSigningKey) {
-        // 0. W3.1: Migrate legacy eu.fj-studios service name → io.shikki canonical.
-        //    Called once per process; idempotent; no-op if legacy absent.
-        let keychain = KeychainVaultCredentials()
-        try? keychain.migrateLegacyIfPresent()
-        // Ignore migration errors — if migration fails the subsequent load()
-        // will surface the real error (itemNotFound, dataMalformed, osError).
-
-        // 1. Load credentials from Keychain (replaces getenv("BW_SESSION")).
         let credentials: VaultwardenCredentials
         do {
-            credentials = try keychain.load()
+            credentials = try loadCredentials()
         } catch KeychainVaultCredentials.KeychainError.itemNotFound {
             // Clear setup error — operator has not run `shi secrets setup` yet.
             // W2 task #113 ships that command.
