@@ -1,3 +1,4 @@
+import Crypto
 import Foundation
 
 // VaultwardenClient — Swift-native actor wrapping URLSession calls to the
@@ -1051,9 +1052,18 @@ extension VaultwardenClient {
 
     /// Audit, dry run and re-encrypt on an in-memory copy. GET only against the server.
     public func rehearseOnCopy(backupURL: URL) async throws -> VaultRehearsalReport {
-        try await VaultRehearsalReport.run(
-            copyOf: LiveCipherVault(client: self), keys: try await vaultKey.require(), backupURL: backupURL
-        )
+        let keys = try await vaultKey.require()
+        let copy: InMemoryCipherVault
+        do {
+            copy = InMemoryCipherVault(try await LiveCipherVault(client: self).listRaw())
+        } catch {
+            throw UnlockStepError(step: .readVault, reason: "\(error)")
+        }
+        do {
+            return try await VaultRehearsalReport.run(copyOf: copy, keys: keys, backupURL: backupURL)
+        } catch {
+            throw UnlockStepError(step: .rehearse, reason: "\(error)")
+        }
     }
 
     /// Read-only counts by type and by plaintext / encrypted / error.
@@ -1068,5 +1078,126 @@ extension VaultwardenClient {
         if !apply { return try await runner.dryRun() }
         let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "")
         return try await runner.apply(backupURL: backupDirectory.appending(component: "vault-\(stamp).svb"))
+    }
+}
+
+// MARK: - Password login
+
+extension VaultwardenClient {
+
+    private struct PasswordGrantResponse: Decodable {
+        let access_token: String
+        let expires_in: Int
+        let Key: String?
+        let key: String?
+    }
+
+    private struct SecondFactorChallenge: Decodable {
+        let TwoFactorProviders: [JSONValue]?
+        let twoFactorProviders: [JSONValue]?
+
+        var providers: [JSONValue] { TwoFactorProviders ?? twoFactorProviders ?? [] }
+    }
+
+    private static let authenticatorProvider = "0"
+
+    /// A client that holds no API key: it can only be opened by `unlockByPassword`.
+    public static func forPasswordLogin(server: String?, allowHTTPLoopback: Bool = false) throws -> VaultwardenClient {
+        let placeholder = VaultwardenCredentials(clientID: "", clientSecret: "", serverURL: URL(filePath: ""))
+        return try VaultwardenClient(
+            credentials: placeholder, configYmlVaultServer: server, allowHTTPLoopback: allowHTTPLoopback
+        )
+    }
+
+    public var serverAddress: String { baseURL.absoluteString }
+
+    /// Logs in as `email` with the master password and unlocks. The server checks
+    /// the pair, so a wrong one fails at `login`, and a failure to open the
+    /// account key afterwards is a derivation problem. Reads no Keychain item.
+    public func unlockByPassword(
+        masterPassword: String,
+        email: String,
+        secondFactorCode: @Sendable () -> String?
+    ) async throws {
+        let account = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let parameters: VaultKDFParameters
+        let master: SymmetricKey
+        do {
+            parameters = try await VaultUnlock.fetchKDFParameters(baseURL: baseURL, email: account, session: session)
+            master = try BitwardenCrypto.masterKey(
+                masterPassword: masterPassword, email: account,
+                kdf: parameters.kdf, iterations: parameters.iterations
+            )
+        } catch {
+            throw UnlockStepError(step: .prelogin, reason: "\(error)")
+        }
+
+        var form = [
+            ("grant_type", "password"),
+            ("username", account),
+            ("password", try BitwardenCrypto.loginHash(masterKey: master, masterPassword: masterPassword)),
+            ("scope", "api offline_access"),
+            ("client_id", "cli"),
+            ("deviceType", "8"),
+            ("deviceIdentifier", Self.resolvedDeviceIdentifier()),
+            ("deviceName", "shikki-secrets-rehearsal"),
+        ]
+        var (data, status) = try await postToken(form)
+        if status == 400,
+           let challenge = try? JSONDecoder().decode(SecondFactorChallenge.self, from: data),
+           !challenge.providers.isEmpty {
+            let offersAuthenticator = challenge.providers.contains {
+                $0 == .string(Self.authenticatorProvider) || $0 == .int(0)
+            }
+            guard offersAuthenticator else {
+                throw UnlockStepError(step: .login, reason: "the account needs a second factor that cannot be typed here (only an authenticator code is supported)")
+            }
+            guard let code = secondFactorCode(), !code.isEmpty else {
+                throw UnlockStepError(step: .login, reason: "no authenticator code was entered")
+            }
+            form += [("twoFactorToken", code), ("twoFactorProvider", Self.authenticatorProvider), ("twoFactorRemember", "0")]
+            (data, status) = try await postToken(form)
+        }
+        guard (200...299).contains(status) else {
+            let why = status == 429
+                ? "the server is rate limiting logins; wait a few minutes"
+                : "the server refused this email and master password"
+            throw UnlockStepError(step: .login, reason: "\(why) (HTTP \(status))")
+        }
+        guard let grant = try? JSONDecoder().decode(PasswordGrantResponse.self, from: data) else {
+            throw UnlockStepError(step: .login, reason: "the server's answer was not a token")
+        }
+        await sessionCache.setToken(
+            grant.access_token, expiresAt: Date().addingTimeInterval(TimeInterval(grant.expires_in))
+        )
+
+        guard let protectedKey = grant.Key ?? grant.key else {
+            throw UnlockStepError(step: .unwrapAccountKey, reason: "the server sent no account key")
+        }
+        do {
+            let keys = try VaultUnlock.deriveSessionKeys(
+                masterPassword: masterPassword, email: account,
+                parameters: parameters, protectedKey: protectedKey
+            )
+            await vaultKey.unlock(with: keys)
+        } catch {
+            throw UnlockStepError(
+                step: .unwrapAccountKey,
+                reason: "the server accepted the login, but the account key does not open with the key derived from it (\(error))"
+            )
+        }
+    }
+
+    private func postToken(_ form: [(String, String)]) async throws -> (Data, Int) {
+        var request = URLRequest(url: baseURL.appending(components: "identity", "connect", "token"))
+        request.httpMethod = "POST"
+        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        request.httpBody = Data(form.map { "\($0.0)=\($0.1.urlFormEncoded)" }.joined(separator: "&").utf8)
+        do {
+            let (data, response) = try await performRequest(request)
+            return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
+        } catch {
+            throw UnlockStepError(step: .login, reason: "\(error)")
+        }
     }
 }

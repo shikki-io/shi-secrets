@@ -31,6 +31,7 @@
 // (Vapor's sync lifecycle API) which runs lifecycle.shutdown() + lifecycle.wait(),
 // stopping the ServeCommand and satisfying Vapor's deinit assertion.
 
+import Crypto
 import Foundation
 import Vapor
 import ShiSecretsKit
@@ -62,7 +63,18 @@ final class FakeVaultwardenServer: @unchecked Sendable {
     // MARK: Fixture (immutable after init)
 
     let accessToken: String
-    let protectedKey: String     // serialized EncString valid for fixture credentials
+    private(set) var protectedKey: String     // serialized EncString valid for fixture credentials
+    private let passwordLogin: (email: String, hash: String)
+    private var _grantTypes: [String] = []
+
+    /// The grant types the token endpoint received, in order.
+    var grantTypes: [String] { stateLock.withLock { _grantTypes } }
+
+    /// Serves an account key that was wrapped under a different master key.
+    func breakAccountKey() throws {
+        let other = SymmetricKeyPair(encKey: .init(size: .bits256), macKey: .init(size: .bits256))
+        protectedKey = try BitwardenCrypto.encrypt(Data(count: 64), using: other).serialized
+    }
     let kdfIterations: Int = 5_000
     let clientID: String
     let clientSecret: String
@@ -92,6 +104,10 @@ final class FakeVaultwardenServer: @unchecked Sendable {
             iterations: kdfIterations
         )
         let stretched = BitwardenCrypto.stretchMasterKey(masterKey)
+        self.passwordLogin = (
+            email.lowercased(),
+            try BitwardenCrypto.loginHash(masterKey: masterKey, masterPassword: masterPassword)
+        )
 
         // Generate a random 64-byte account key (32 encKey + 32 macKey).
         var raw = [UInt8](repeating: 0, count: 64)
@@ -270,12 +286,25 @@ final class FakeVaultwardenServer: @unchecked Sendable {
             params[key] = val
         }
 
-        guard params["client_id"] == clientID,
-              params["client_secret"] == clientSecret else {
-            return try Self.makeJSONResponse(
-                VWErrorBody(error: "invalid_client", error_description: "client credentials invalid"),
-                status: .badRequest
-            )
+        let grant = params["grant_type"] ?? ""
+        stateLock.withLock { _grantTypes.append(grant) }
+        if grant == "password" {
+            guard params["username"] == passwordLogin.email,
+                  params["password"] == passwordLogin.hash,
+                  params["scope"] == "api offline_access" else {
+                return try Self.makeJSONResponse(
+                    VWErrorBody(error: "invalid_grant", error_description: "Username or password is incorrect"),
+                    status: .badRequest
+                )
+            }
+        } else {
+            guard params["client_id"] == clientID,
+                  params["client_secret"] == clientSecret else {
+                return try Self.makeJSONResponse(
+                    VWErrorBody(error: "invalid_client", error_description: "client credentials invalid"),
+                    status: .badRequest
+                )
+            }
         }
         guard params["deviceType"] != nil,
               params["deviceIdentifier"] != nil else {

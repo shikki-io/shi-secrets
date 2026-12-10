@@ -7,12 +7,12 @@ import Darwin
 import Glibc
 #endif
 
-/// `shikki-secrets-brokerd --rehearse-copy --email <email> [--password-stdin]`
+/// `shikki-secrets-brokerd --rehearse-copy --email <email>`
 ///
-/// Reads the vault once into memory and runs audit, dry run and re-encrypt on
-/// that copy. It binds no socket, touches no running daemon, writes nothing to
-/// the vault server, and prints counts only. `--dry-run` points it at the
-/// loopback test server instead of the real one.
+/// Asks for the master password once, logs in as that email with it, reads the
+/// vault into memory and runs audit, dry run and re-encrypt on that copy. It
+/// reads no Keychain item, binds no socket, touches no running daemon, writes
+/// nothing to the vault server, and prints counts only.
 enum RehearseCopy {
 
     /// `--help` output. It exits before anything starts.
@@ -22,43 +22,68 @@ enum RehearseCopy {
       --socket <path>   run the daemon on this unix socket
       --dry-run         run against the loopback test server (tests only)
       --dev-mode        run with an in-memory seeded vault (development)
-      --rehearse-copy --email <email> [--password-stdin]
-                        read the vault once into memory, re-encrypt that COPY and
-                        print counts. No socket, no write to the vault server.
+      --rehearse-copy --email <email> [--server <url>] [--password-stdin]
+                        ask for the master password once, read the vault into
+                        memory, re-encrypt that COPY and print counts.
+                        No Keychain, no socket, no write to the vault server.
       --help, -h        print this and exit
     """
 
-    static func run(arguments: [String]) async -> Int32 {
-        guard let index = arguments.firstIndex(of: "--email"), index + 1 < arguments.count else {
-            fputs("Usage: shikki-secrets-brokerd --rehearse-copy --email <email> [--password-stdin]\n", stderr)
-            return 64
+    private static let usage = "Usage: shikki-secrets-brokerd --rehearse-copy --email <email> [--server <url>] [--password-stdin]"
+
+    static func run(
+        arguments: [String],
+        home: String = BrokerHome.path(),
+        prompt: @Sendable (String) -> String? = RehearseCopy.askOnTerminal,
+        print emit: @Sendable (String) -> Void = { Swift.print($0) }
+    ) async -> Int32 {
+        func value(after flag: String) -> String? {
+            guard let index = arguments.firstIndex(of: flag), index + 1 < arguments.count else { return nil }
+            return arguments[index + 1]
         }
-        let email = arguments[index + 1]
+        guard let email = value(after: "--email") else {
+            emit(usage)
+            return EX_USAGE
+        }
+        let dryRun = arguments.contains("--dry-run")
+        let server = value(after: "--server")
+            ?? (dryRun ? SecretsEnvKey.value(.e2eVaultURL) : Bootstrap.readVaultURLFromTOML())
         do {
-            let bw: any BWClient
-            if arguments.contains("--dry-run") {
-                bw = try await DryRunBootstrap().unseal().bwClient
-            } else {
-                let (client, _) = try await Bootstrap().unseal()
-                let production = ProductionBWClient()
-                await production.wire(client: client)
-                bw = production
+            let client = try VaultwardenClient.forPasswordLogin(server: server, allowHTTPLoopback: dryRun)
+            emit("Server: \(await client.serverAddress)")
+            let typed = arguments.contains("--password-stdin")
+                ? readLine(strippingNewline: true)
+                : prompt("Vault master password for \(email) (not stored): ")
+            guard let password = typed, !password.isEmpty else {
+                emit("rehearsal failed: no password was entered")
+                return EXIT_FAILURE
             }
-            let password: String
-            if arguments.contains("--password-stdin") {
-                password = readLine(strippingNewline: true) ?? ""
-            } else {
-                password = String(cString: getpass("Master password (not stored): "))
-            }
-            try await bw.unlock(masterPassword: password, email: email)
-            let backup = SecretsPaths.vaultBackups()
+            try await client.unlockByPassword(
+                masterPassword: password,
+                email: email,
+                secondFactorCode: { prompt("Authenticator code: ") }
+            )
+            let backup = SecretsPaths.vaultBackups(home: home)
                 .appending(component: "rehearsal-\(Int(Date().timeIntervalSince1970)).svb")
-            let report = try await bw.rehearseOnCopy(backupURL: backup)
-            for line in report.lines() { print(line) }
-            return report.succeeded ? 0 : 1
+            let report = try await client.rehearseOnCopy(backupURL: backup)
+            report.lines().forEach(emit)
+            return report.succeeded ? EXIT_SUCCESS : EXIT_FAILURE
         } catch {
-            fputs("rehearsal failed: \(error)\n", stderr)
-            return 1
+            emit("rehearsal failed: \(error)")
+            return EXIT_FAILURE
         }
+    }
+
+    /// Reads one line from the terminal with echo off. Nil without a terminal.
+    @Sendable static func askOnTerminal(_ text: String) -> String? {
+        var buffer = [CChar](repeating: 0, count: 1024)
+        defer { buffer.withUnsafeMutableBytes { _ = memset($0.baseAddress, 0, $0.count) } }
+        #if canImport(Darwin)
+        guard readpassphrase(text, &buffer, buffer.count, RPP_REQUIRE_TTY) != nil else { return nil }
+        #else
+        guard let typed = getpass(text) else { return nil }
+        strncpy(&buffer, typed, buffer.count - 1)
+        #endif
+        return String(decoding: buffer.prefix { $0 != 0 }.map(UInt8.init(bitPattern:)), as: UTF8.self)
     }
 }

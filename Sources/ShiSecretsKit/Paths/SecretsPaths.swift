@@ -9,6 +9,7 @@ public enum SecretsEnvKey: String, EnvironmentKey {
     case e2eRotationTickSeconds = "SHIKKI_E2E_ROTATION_TICK_SECONDS"
     case e2eStoredMasterEmail = "SHIKKI_E2E_STORED_MASTER_EMAIL"
     case e2eStoredMasterPassword = "SHIKKI_E2E_STORED_MASTER_PASSWORD"
+    case e2eVaultURL = "SHIKKI_E2E_VAULT_URL"
 
     /// The value in the process environment, nil when unset or empty.
     public static func value(_ key: SecretsEnvKey) -> String? { TypedEnvironment.current()[key] }
