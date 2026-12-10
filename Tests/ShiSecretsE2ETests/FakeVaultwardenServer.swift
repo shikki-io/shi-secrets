@@ -67,6 +67,18 @@ final class FakeVaultwardenServer: @unchecked Sendable {
     private let passwordLogin: (email: String, hash: String)
     private var _grantTypes: [String] = []
 
+    private var _usernames: [String] = []
+    private var _authenticatorCode: String?
+
+    /// The `username` of every password grant, in order.
+    var usernames: [String] { stateLock.withLock { _usernames } }
+
+    /// Makes password logins need this authenticator code, answered the way
+    /// Vaultwarden does: only after the password has been accepted.
+    func requireAuthenticatorCode(_ code: String) {
+        stateLock.withLock { _authenticatorCode = code }
+    }
+
     /// The grant types the token endpoint received, in order.
     var grantTypes: [String] { stateLock.withLock { _grantTypes } }
 
@@ -105,7 +117,7 @@ final class FakeVaultwardenServer: @unchecked Sendable {
         )
         let stretched = BitwardenCrypto.stretchMasterKey(masterKey)
         self.passwordLogin = (
-            email.lowercased(),
+            email.trimmingCharacters(in: .whitespaces).lowercased(),
             try BitwardenCrypto.loginHash(masterKey: masterKey, masterPassword: masterPassword)
         )
 
@@ -289,13 +301,21 @@ final class FakeVaultwardenServer: @unchecked Sendable {
         let grant = params["grant_type"] ?? ""
         stateLock.withLock { _grantTypes.append(grant) }
         if grant == "password" {
+            stateLock.withLock { _usernames.append(params["username"] ?? "") }
             guard params["username"] == passwordLogin.email,
                   params["password"] == passwordLogin.hash,
                   params["scope"] == "api offline_access" else {
                 return try Self.makeJSONResponse(
-                    VWErrorBody(error: "invalid_grant", error_description: "Username or password is incorrect"),
-                    status: .badRequest
+                    VWRejection("Username or password is incorrect. Try again"), status: .badRequest
                 )
+            }
+            if let code = stateLock.withLock({ _authenticatorCode }) {
+                guard let typed = params["twoFactorToken"] else {
+                    return try Self.makeJSONResponse(VWTwoFactorRequired(), status: .badRequest)
+                }
+                guard typed == code, params["twoFactorProvider"] == "0" else {
+                    return try Self.makeJSONResponse(VWRejection("Invalid TOTP code!"), status: .badRequest)
+                }
             }
         } else {
             guard params["client_id"] == clientID,

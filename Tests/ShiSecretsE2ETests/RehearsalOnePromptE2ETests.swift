@@ -21,36 +21,47 @@ struct RehearsalOnePromptE2ETests {
         let output: String
         let prompts: Int
         let grants: [String]
+        let usernames: [String]
+        let asked: [String]
     }
 
-    private func rehearse(typing: String, brokenAccountKey: Bool = false) async throws -> Run {
+    private func rehearse(
+        typing: String,
+        accountEmail: String = Self.email,
+        typedEmail: String = Self.email,
+        authenticatorCode: String? = nil,
+        brokenAccountKey: Bool = false
+    ) async throws -> Run {
         let sandbox = try BrokerSandbox(scope: "one-prompt")
         defer { sandbox.cleanUp() }
         let server = try FakeVaultwardenServer(
-            clientID: "unused", clientSecret: "unused", masterPassword: Self.password, email: Self.email
+            clientID: "unused", clientSecret: "unused", masterPassword: Self.password, email: accountEmail
         )
+        if let authenticatorCode { server.requireAuthenticatorCode(authenticatorCode) }
         if brokenAccountKey { try server.breakAccountKey() }
         try await server.start()
         defer { server.stop() }
         _ = server.seedPlaintextCipher(name: "prompt-item-name", notes: "prompt-item-value")
 
-        let prompts = LockedState(0)
+        let asked = LockedState<[String]>([])
         let lines = LockedState<[String]>([])
         let code = await RehearseCopy.run(
-            arguments: ["--rehearse-copy", "--dry-run", "--email", Self.email,
+            arguments: ["--rehearse-copy", "--dry-run", "--email", typedEmail,
                         "--server", "http://127.0.0.1:\(server.port)"],
             home: sandbox.home,
-            prompt: { _ in
-                prompts.withLock { $0 += 1 }
-                return typing
+            prompt: { question in
+                asked.withLock { $0.append(question) }
+                return question.hasPrefix("Authenticator") ? authenticatorCode : typing
             },
             print: { line in lines.withLock { $0.append(line) } }
         )
         return Run(
             code: code,
             output: lines.withLock { $0 }.joined(separator: "\n"),
-            prompts: prompts.withLock { $0 },
-            grants: server.grantTypes
+            prompts: asked.withLock { $0 }.count,
+            grants: server.grantTypes,
+            usernames: server.usernames,
+            asked: asked.withLock { $0 }
         )
     }
 
@@ -72,7 +83,29 @@ struct RehearsalOnePromptE2ETests {
         #expect(run.code == 1)
         #expect(run.prompts == 1)
         #expect(run.output.contains("step login failed"), "output: \(run.output)")
+        #expect(run.output.contains("Username or password is incorrect. Try again"))
         #expect(!run.output.contains("not-the-password-42"))
+    }
+
+    @Test("an email typed with capitals and spaces opens the lowercase account")
+    func capitalisedEmail() async throws {
+        let run = try await rehearse(
+            typing: Self.password,
+            accountEmail: "fr0zen.capitals@e2e.local",
+            typedEmail: "  Fr0zen.Capitals@E2E.Local "
+        )
+        #expect(run.code == 0, "output: \(run.output)")
+        #expect(run.usernames == ["fr0zen.capitals@e2e.local"])
+    }
+
+    @Test("a second-factor challenge asks for the code instead of failing")
+    func authenticatorCode() async throws {
+        let run = try await rehearse(typing: Self.password, authenticatorCode: "123456")
+        #expect(run.code == 0, "output: \(run.output)")
+        #expect(run.asked.count == 2)
+        #expect(run.asked.last == "Authenticator code: ")
+        #expect(run.grants == ["password", "password"])
+        #expect(!run.output.contains("123456"))
     }
 
     @Test("an accepted login with an account key that will not open fails at step unwrap-account-key")

@@ -1159,10 +1159,13 @@ extension VaultwardenClient {
             (data, status) = try await postToken(form)
         }
         guard (200...299).contains(status) else {
-            let why = status == 429
-                ? "the server is rate limiting logins; wait a few minutes"
-                : "the server refused this email and master password"
-            throw UnlockStepError(step: .login, reason: "\(why) (HTTP \(status))")
+            throw UnlockStepError(
+                step: .login,
+                reason: LoginRejection.reason(
+                    body: data, status: status, server: serverAddress,
+                    redacting: form.filter { ["password", "twoFactorToken"].contains($0.0) }.map(\.1) + [masterPassword]
+                )
+            )
         }
         guard let grant = try? JSONDecoder().decode(PasswordGrantResponse.self, from: data) else {
             throw UnlockStepError(step: .login, reason: "the server's answer was not a token")
