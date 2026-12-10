@@ -324,7 +324,7 @@ final class FakeVaultwardenServer: @unchecked Sendable {
 
     private func handleListCiphers() throws -> Response {
         let rows  = stateLock.withLock { Array(_ciphers.values) }
-        let items = rows.map { VWCipherListItem(id: $0.id, name: $0.encName) }
+        let items = rows.map { VWCipherListItem(id: $0.id, name: $0.encName, notes: $0.encNotes) }
         return try Self.makeJSONResponse(VWCipherListResponse(data: items))
     }
 

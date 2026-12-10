@@ -135,6 +135,7 @@ let package = Package(
                 "ShiSecretsDrivers",
                 // Bug 3 fix tests: SecretsBrokerdCommand lives in ShiSecrets.
                 "ShiSecrets",
+                .product(name: "CoreKitTestSupport", package: "CoreKit"),
             ]
         ),
         .testTarget(
@@ -150,6 +151,7 @@ let package = Package(
                 "ShiSecretsCLI",
                 "ShiSecretsClient",
                 "ShiSecretsKit",
+                .product(name: "CoreKitTestSupport", package: "CoreKit"),
             ]
         ),
         .testTarget(

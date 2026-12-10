@@ -85,6 +85,7 @@ struct RotationTickJobTests {
         let fixedNow = Date(timeIntervalSince1970: 1_700_000_000)
         let engine = RotationEngine(
             clock: RotationClock(now: { fixedNow }),
+            drivers: DriverRegistry(drivers: [TickStubDriver(vendor: "ovh")]),
             audit: audit,
             seams: seams,
             registry: registry
@@ -131,6 +132,7 @@ struct RotationTickJobTests {
         let fixedNow = Date(timeIntervalSince1970: 1_700_000_000)
         let engine = RotationEngine(
             clock: RotationClock(now: { fixedNow }),
+            drivers: DriverRegistry(drivers: [TickStubDriver(vendor: "ovh")]),
             audit: AuditWriter(),
             seams: SeamsWriter(),
             registry: TokenRegistry()
@@ -152,4 +154,10 @@ struct RotationTickJobTests {
         // Last-rotated advanced to `now`.
         #expect(after.lastRotated == fixedNow)
     }
+}
+
+/// The vendor side of a tick: succeeds, so the tick proceeds to applyRotation.
+private struct TickStubDriver: SecretRotationDriver {
+    let vendor: String
+    func rotate(entry: VaultEntryRef, trigger: RotationTrigger) async -> RotationOutcome { .rotated }
 }

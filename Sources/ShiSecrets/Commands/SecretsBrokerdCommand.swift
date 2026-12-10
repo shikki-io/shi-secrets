@@ -5,18 +5,21 @@
 // product doesn't exist inside the plugin's standalone SPM package.
 //
 // CORRECT behavior (production):
-//   start  — check ~/.shikki/bin/shikki-secrets-brokerd; if present, load the
-//             launchd plist via `launchctl load -w <plist>`. NEVER call swift build.
+//   start  — check ~/.shikki/bin/shikki-secrets-brokerd; if present, bootstrap the
+//             launchd plist via `launchctl bootstrap gui/<uid> <plist>`. NEVER call swift build.
 //             If the binary is missing, surface "binary missing — reinstall via
 //             `shi pickup shi-secrets`" and exit 1.
-//   stop   — `launchctl unload -w <plist>`
+//   stop   — `launchctl bootout gui/<uid>/io.shikki.secrets-brokerd`
 //   status — `launchctl list io.shikki.secrets-brokerd`
 //
 // Canonical label: io.shikki.secrets-brokerd (product domain, operator mandate 2026-06-24).
 // Supersedes: eu.fj-studios.shikki.secrets-brokerd (deprecated org-namespace label).
 //
-// The plist path is:
-//   ~/.shikki/LaunchAgents/io.shikki.secrets-brokerd.plist   (macOS, W3 canonical)
+// The ONE canonical plist is the one launchd actually loads and the shikki
+// installer renders (LaunchAgentManager.plistURL):
+//   ~/Library/LaunchAgents/io.shikki.secrets-brokerd.plist   (macOS)
+// A copy under ~/.shikki/LaunchAgents/ is stale and is retired on start: it
+// carried the old KeepAlive and reverted the live fix whenever it was loaded.
 //   ~/.config/systemd/user/shikki-secrets-brokerd.service    (Linux)
 //
 // NEVER call `swift build` — that is a dev-pipeline concern. The pre-built
@@ -38,11 +41,7 @@ public struct SecretsBrokerdCommand {
         "\(NSHomeDirectory())/.shikki/bin/shikki-secrets-brokerd"
     }
 
-    private var plistPath: String {
-        // W3 mandate 2026-06-24: canonical plist is now at ~/.shikki/LaunchAgents/ (not ~/Library/LaunchAgents/).
-        // Label: io.shikki.secrets-brokerd (product domain). Supersedes eu.fj-studios.shikki.secrets-brokerd.
-        "\(NSHomeDirectory())/.shikki/LaunchAgents/io.shikki.secrets-brokerd.plist"
-    }
+    private var plistPath: String { BrokerdLaunchPlan.canonicalPlist(home: NSHomeDirectory()) }
 
     private static let plistLabel = "io.shikki.secrets-brokerd"
 
@@ -90,11 +89,18 @@ public struct SecretsBrokerdCommand {
             return 1
         }
 
-        let result = shell("launchctl", "load", "-w", plistPath)
+        if let retired = BrokerdLaunchPlan.retireStaleCopy(home: NSHomeDirectory()) {
+            print("Retired the stale plist copy: \(retired)")
+        }
+        var result = shell("launchctl", "bootstrap", BrokerdLaunchPlan.domain(uid: getuid()), plistPath)
+        if result != 0 {
+            // Already bootstrapped: start the loaded job instead.
+            result = shell("launchctl", "kickstart", BrokerdLaunchPlan.target(uid: getuid()))
+        }
         if result == 0 {
-            print("shikki-secrets-brokerd started (launchd plist loaded).")
+            print("shikki-secrets-brokerd started (launchd plist bootstrapped).")
         } else {
-            fputs("ERROR: launchctl load failed (exit \(result)). Check Console.app for details.\n", stderr)
+            fputs("ERROR: launchctl bootstrap failed (exit \(result)). Check Console.app for details.\n", stderr)
         }
         return result
     }
@@ -106,11 +112,11 @@ public struct SecretsBrokerdCommand {
             fputs("ERROR: launchd plist not found at \(plistPath). Nothing to stop.\n", stderr)
             return 1
         }
-        let result = shell("launchctl", "unload", "-w", plistPath)
+        let result = shell("launchctl", "bootout", BrokerdLaunchPlan.target(uid: getuid()))
         if result == 0 {
-            print("shikki-secrets-brokerd stopped.")
+            print("shikki-secrets-brokerd stopped (operator stop; the daemon logs this launchctl as the sender).")
         } else {
-            fputs("ERROR: launchctl unload failed (exit \(result)).\n", stderr)
+            fputs("ERROR: launchctl bootout failed (exit \(result)).\n", stderr)
         }
         return result
     }
@@ -155,5 +161,53 @@ public struct SecretsBrokerdCommand {
             Thread.sleep(forTimeInterval: 0.1)
         }
         return proc.terminationStatus
+    }
+}
+
+// MARK: - BrokerdLaunchPlan
+
+/// The launchd paths and targets `brokerd start` and `stop` use, as pure
+/// functions so a test can pin them without touching launchd.
+public enum BrokerdLaunchPlan {
+
+    public static let label = "io.shikki.secrets-brokerd"
+
+    /// `~/Library/LaunchAgents/io.shikki.secrets-brokerd.plist`, the only
+    /// directory launchd loads user agents from.
+    public static func canonicalPlist(home: String) -> String {
+        "\(home)/Library/LaunchAgents/\(label).plist"
+    }
+
+    /// `~/.shikki/LaunchAgents/io.shikki.secrets-brokerd.plist`, a copy launchd
+    /// never loads on its own and that carries a stale KeepAlive.
+    public static func staleCopy(home: String) -> String {
+        "\(home)/.shikki/LaunchAgents/\(label).plist"
+    }
+
+    public static func domain(uid: uid_t) -> String { "gui/\(uid)" }
+
+    public static func target(uid: uid_t) -> String { "gui/\(uid)/\(label)" }
+
+    /// Renames the stale copy to `.RETIRED-<yyyyMMdd>` when it exists. Returns
+    /// the new path, or nil when there was nothing to retire.
+    @discardableResult
+    public static func retireStaleCopy(
+        home: String,
+        now: Date = Date(),
+        fileManager: FileManager = .default
+    ) -> String? {
+        let stale = staleCopy(home: home)
+        guard fileManager.fileExists(atPath: stale) else { return nil }
+        let stamp = DateFormatter()
+        stamp.dateFormat = "yyyyMMdd"
+        stamp.locale = Locale(identifier: "en_US_POSIX")
+        let retired = "\(stale).RETIRED-\(stamp.string(from: now))"
+        try? fileManager.removeItem(atPath: retired)
+        do {
+            try fileManager.moveItem(atPath: stale, toPath: retired)
+            return retired
+        } catch {
+            return nil
+        }
     }
 }

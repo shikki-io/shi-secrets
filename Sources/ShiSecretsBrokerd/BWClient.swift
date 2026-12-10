@@ -139,6 +139,16 @@ public protocol BWClient: BWClientWriteBack, Sendable {
     /// `dryRun=false` writes each plaintext cipher back as an EncString.
     /// Throws VaultReencryptError.partialFailure if any single item fails.
     func reEncryptLegacyPlaintext(dryRun: Bool) async throws -> VaultReencryptResult
+
+    /// Backed-up, verified, rollback-safe re-encrypt (spec 02b4fc9d W5). `apply == false` only counts.
+    func safeReencrypt(apply: Bool) async throws -> SafeReencryptReport
+}
+
+extension BWClient {
+    /// Conformers without a real vault have nothing to protect; they report not wired.
+    public func safeReencrypt(apply: Bool) async throws -> SafeReencryptReport {
+        throw VaultReencryptError.notWired
+    }
 }
 
 // MARK: - InMemoryBWClient (fake / default DEBUG + test binding)
@@ -451,5 +461,11 @@ public actor ProductionBWClient: BWClient {
         }
         let report = try await vc.reEncryptLegacyPlaintext(dryRun: dryRun)
         return VaultReencryptResult(count: report.rewritten, failures: report.failures)
+    }
+
+    public func safeReencrypt(apply: Bool) async throws -> SafeReencryptReport {
+        guard let vc = vaultClient else { throw VaultReencryptError.notWired }
+        let backups = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".shikki/backups/secrets")
+        return try await vc.safeReencrypt(apply: apply, backupDirectory: backups)
     }
 }

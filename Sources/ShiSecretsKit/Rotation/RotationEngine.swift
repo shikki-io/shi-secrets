@@ -379,6 +379,37 @@ public actor RotationEngine {
         _ = reason
     }
 
+    /// Scheduled path: resolves the vendor driver, calls it, applies the outcome.
+    ///
+    /// This is what `RotationTickJob` calls on a clock tick, so a tick reaches the
+    /// vendor driver. Before it, the tick only moved dates (`applyRotation`) and no
+    /// driver was ever called. A vendor with no registered driver is a failed
+    /// rotation with a seam row, never a silent success.
+    @discardableResult
+    public func rotateScheduled(entry: VaultEntryRef, track: QoSTrackTier) async throws -> RotationOutcome {
+        let vendorName = Self.vendor(from: entry.scope)
+        let outcome: RotationOutcome
+        if let driver = await drivers.resolve(vendor: vendorName) {
+            outcome = await driver.rotate(entry: entry, trigger: .scheduled(track))
+        } else {
+            try await seams.append(
+                signal: .noDriverRegistered(vendor: vendorName, secretName: entry.name),
+                secret: entry.name,
+                outcome: .failed,
+                ts: clock.now(),
+                notes: "no driver registered for vendor=\(vendorName)"
+            )
+            outcome = .failed(reason: "no driver registered for \(vendorName)")
+        }
+        switch outcome {
+        case .rotated:
+            _ = try await applyRotation(entry: entry)
+        case .failed(let reason):
+            try await handleFailure(entry: entry, reason: reason)
+        }
+        return outcome
+    }
+
     /// Archive path (BR-B-08): retired entries carry a timestamp, never
     /// hard-deleted. Subsequent `applyRotation` / token issuance refuse
     /// (BR-B-09).

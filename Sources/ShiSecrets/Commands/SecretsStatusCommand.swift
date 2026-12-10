@@ -6,6 +6,7 @@
 // W3+W4 of features/shi-secrets-uri-scheme-and-plugin-extraction-2026-05-31.md.
 
 import Foundation
+import ShiSecretsClient
 import ShiSecretsKit
 
 /// `shi secrets status [--json]`
@@ -22,21 +23,29 @@ public struct SecretsStatusCommand {
         let socketReachable = await client.ping()
         let backendReachable = socketReachable ? (await client.backendHealthCheck()) : false
 
+        var vault: VaultStatus?
+        if socketReachable {
+            let broker = ProductionBrokerClient(socket: SocketConnection(socketPath: brokerSocket))
+            vault = try? await broker.vaultStatus()
+        }
+        let report = SecretsStatusReport(
+            brokerSocket: brokerSocket,
+            brokerReachable: socketReachable,
+            backendReachable: backendReachable,
+            locked: vault?.locked,
+            lockReason: vault?.reason,
+            custodyBackend: vault?.backend,
+            sealed: SealedState.read(from: SealedState.defaultURL()),
+            lastExit: LastExit.read(from: LastExit.defaultURL()),
+            rotation: vault?.rotation
+        )
+
         if json {
-            let status = """
-            {
-              "broker_socket": "\(brokerSocket)",
-              "broker_reachable": \(socketReachable),
-              "backend_reachable": \(backendReachable)
-            }
-            """
-            print(status)
+            print(report.json())
         } else {
-            print("Broker socket : \(brokerSocket)")
-            print("Broker        : \(socketReachable ? "reachable" : "UNREACHABLE")")
-            print("Backend       : \(backendReachable ? "reachable" : "UNREACHABLE")")
+            for line in report.lines() { print(line) }
             if !socketReachable {
-                fputs("Run `shi secrets setup install` + `shi secrets brokerd start` to start the daemon.\n", stderr)
+                fputs("Run `shi secrets brokerd start` to start the daemon.\n", stderr)
             }
         }
         return socketReachable ? 0 : 1

@@ -3,10 +3,9 @@ import Foundation
 // RotationTickJob — one per tier × QoS-track (Task 37 — BR-C-0X).
 //
 // The kernel fires each track at its declared interval; the job thin-wraps
-// `engine.tick(track:)` and, for each due secret name, invokes the vendor
-// driver + `applyRotation` / `handleFailure`. Full driver dispatch is
-// Wave 4 (T42-T46); Wave 3 ships the tick dispatch shape so the DI wiring
-// (T41) + kernel registration (Wave 4 T53) can be exercised.
+// `engine.tick(track:)` and, for each due secret name, calls
+// `engine.rotateScheduled`, which resolves the vendor driver, calls it, and
+// applies `applyRotation` / `handleFailure` from its outcome.
 
 public struct RotationTickJob: ShikkiKernelJob {
 
@@ -28,21 +27,15 @@ public struct RotationTickJob: ShikkiKernelJob {
         let candidates = await engine.tick(track: track)
         for name in candidates {
             guard let entry = await engine.entry(name: name) else { continue }
-            // Minimal dispatch: try to apply rotation directly. Real
-            // vendor round-trip is Wave 4; in Wave 3 the engine's
-            // internal driver registry handles the call.
             do {
-                _ = try await engine.applyRotation(entry: entry)
-            } catch let applyError {
-                // Surface the failure-of-failure via the engine's seam
-                // writer so an operator can see a rotation-handling
-                // chain broken at the audit layer.
+                try await engine.rotateScheduled(entry: entry, track: track)
+            } catch let rotateError {
                 do {
-                    try await engine.handleFailure(entry: entry, reason: String(describing: applyError))
+                    try await engine.handleFailure(entry: entry, reason: String(describing: rotateError))
                 } catch let doubleFail {
                     await engine.seamRotationHandlerDoubleFailure(
                         secretName: entry.name,
-                        primary: String(describing: applyError),
+                        primary: String(describing: rotateError),
                         secondary: String(describing: doubleFail)
                     )
                 }

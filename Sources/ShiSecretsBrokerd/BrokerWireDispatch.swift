@@ -24,21 +24,73 @@ public actor BrokerWireDispatcher {
     /// CRIT-2: the UID that owns this broker instance. Mutations (set/list/delete)
     /// are only permitted when peerUid == ownerUid.
     private let ownerUid: UInt32
+    /// Agent identities, scoped tokens and the presence gate. Nil keeps the
+    /// legacy owner-uid-only behaviour (tests, dev mode).
+    private let rbac: RBACPolicy?
 
-    public init(daemon: BrokerDaemon, bridge: MCPBridge, ownerUid: UInt32 = UInt32(getuid())) {
+    public init(
+        daemon: BrokerDaemon,
+        bridge: MCPBridge,
+        ownerUid: UInt32 = UInt32(getuid()),
+        rbac: RBACPolicy? = nil
+    ) {
         self.daemon = daemon
         self.bridge = bridge
         self.ownerUid = ownerUid
+        self.rbac = rbac
     }
+
+    /// The `secret.*` verbs the agent registry guards.
+    private static let rbacGuardedMethods: Set<String> = [
+        "secret.get", "secret.set", "secret.delete", "secret.list", "secret.rotate",
+    ]
 
     /// Decode a `WireRequest` and route it to the matching handler. The
     /// `peerUid` is captured from `SO_PEERCRED` at accept(2) time
     /// and carried into the audit row and auth check.
     public func dispatch(_ request: WireRequest, peerUid: UInt32) async -> WireResponse {
+        var agent: String?
+        if let rbac, Self.rbacGuardedMethods.contains(request.method) {
+            let decision = await rbac.registry.authorize(
+                token: Self.agentToken(in: request.params),
+                verb: request.method,
+                secretName: Self.secretName(in: request.params),
+                mode: rbac.mode
+            )
+            switch decision {
+            case .allow(let name):
+                agent = name
+            case .deny(let reason, let detail):
+                _ = try? await daemon.audit.append(.init(
+                    ts: Date(),
+                    tokenJti: "rbac-\(request.method)-denied",
+                    callerUid: Int32(bitPattern: peerUid),
+                    callerTransport: .unix,
+                    secretName: Self.secretName(in: request.params) ?? "(wire:\(request.method))",
+                    op: .read,
+                    allow: .deny,
+                    reason: reason,
+                    llmTouched: false
+                ))
+                return WireResponse(id: request.id, error: WireError(
+                    code: WireErrorCode.denied,
+                    message: "Denied: \(detail)"
+                ))
+            }
+        }
         switch request.method {
 
+        case "agent.add":
+            return await dispatchAgentAdd(request, peerUid: peerUid)
+
+        case "agent.list":
+            return await dispatchAgentList(request, peerUid: peerUid)
+
+        case "agent.revoke":
+            return await dispatchAgentRevoke(request, peerUid: peerUid)
+
         case "secret.get":
-            return await dispatchSecretGet(request, peerUid: peerUid)
+            return await dispatchSecretGet(request, peerUid: peerUid, agent: agent)
 
         case "secret.set":
             return await dispatchSecretSet(request, peerUid: peerUid)
@@ -83,7 +135,7 @@ public actor BrokerWireDispatcher {
         }
     }
 
-    private func dispatchSecretGet(_ request: WireRequest, peerUid: UInt32) async -> WireResponse {
+    private func dispatchSecretGet(_ request: WireRequest, peerUid: UInt32, agent: String? = nil) async -> WireResponse {
         // Bug 1 fix: accept BOTH wire shapes for backward-compatibility.
         //
         // Shape A (canonical broker form):
@@ -104,7 +156,7 @@ public actor BrokerWireDispatcher {
                 // v0.4.2 @sensei HIGH fix: even Shape A's `sub` field is
                 // attacker-controlled JSON. Override with kernel-peer-uid
                 // resolution so audit rows always reflect the actual caller.
-                let trustedSub = Self.usernameFromPeerUid(peerUid)
+                let trustedSub = agent.map { "agent:\($0)" } ?? Self.usernameFromPeerUid(peerUid)
                 params = SecretGetParams(
                     sub: trustedSub,
                     scope: canonical.scope,
@@ -122,7 +174,7 @@ public actor BrokerWireDispatcher {
                 // attacker-controlled USER environment variable. Mismatched
                 // env spoofs the audit row's `sub` while uid remains correct;
                 // this closes that audit-log spoofing vector.
-                let subFromPeer = Self.usernameFromPeerUid(peerUid)
+                let subFromPeer = agent.map { "agent:\($0)" } ?? Self.usernameFromPeerUid(peerUid)
                 params = SecretGetParams(
                     sub: subFromPeer,
                     scope: nameParams.name,
@@ -178,6 +230,107 @@ public actor BrokerWireDispatcher {
                 )
             )
         }
+    }
+
+    // MARK: - RBAC helpers
+
+    /// The bearer token a request carried in `params.agent_token`, if any.
+    static func agentToken(in params: JSONValue?) -> String? {
+        guard case let .object(obj)? = params, case let .string(token)? = obj["agent_token"] else { return nil }
+        return token
+    }
+
+    /// The secret a request names: `params.name`, else `params.scope`.
+    static func secretName(in params: JSONValue?) -> String? {
+        guard case let .object(obj)? = params else { return nil }
+        if case let .string(name)? = obj["name"] { return name }
+        if case let .string(scope)? = obj["scope"] { return scope }
+        return nil
+    }
+
+    // MARK: - agent.add / agent.list / agent.revoke
+
+    /// Issues an agent identity and returns its token once.
+    ///
+    /// Owner uid AND a presence check: a process of the operator's uid cannot mint
+    /// itself a token, because the gate (Touch ID) needs the person at the Mac.
+    private func dispatchAgentAdd(_ request: WireRequest, peerUid: UInt32) async -> WireResponse {
+        if let denied = await requireOwner(request, peerUid: peerUid) { return denied }
+        guard let rbac else { return WireResponse.methodNotFound(id: request.id, method: request.method) }
+        guard case let .object(obj)? = request.params, case let .string(name)? = obj["name"],
+              case let .array(rawScopes)? = obj["scopes"] else {
+            return WireResponse(id: request.id, error: WireError(
+                code: WireErrorCode.invalidParams, message: "agent.add needs name, scopes, ttl_seconds"
+            ))
+        }
+        let scopes = rawScopes.compactMap { value -> String? in
+            if case let .string(scope) = value { return scope }
+            return nil
+        }
+        var ttl: TimeInterval = 3600
+        if case let .int(seconds)? = obj["ttl_seconds"] { ttl = TimeInterval(seconds) }
+        var role: AgentRole = .agent
+        if case let .string(raw)? = obj["role"], let parsed = AgentRole(rawValue: raw) { role = parsed }
+        do {
+            try await rbac.presenceGate.authenticate(reason: "Create shikki \(role.rawValue) '\(name)'")
+        } catch {
+            return WireResponse(id: request.id, error: WireError(
+                code: WireErrorCode.denied, message: "Denied: presence check failed (\(error))"
+            ))
+        }
+        do {
+            let issued = try await rbac.registry.add(name: name, role: role, scopes: scopes, ttl: ttl)
+            return WireResponse(id: request.id, result: .object([
+                "name": .string(issued.identity.name),
+                "role": .string(issued.identity.role.rawValue),
+                "scopes": .array(issued.identity.scopes.map { .string($0) }),
+                "expires_at": .string(ISO8601DateFormatter().string(from: issued.identity.expiresAt)),
+                "token": .string(issued.token),
+            ]))
+        } catch {
+            return WireResponse(id: request.id, error: WireError(
+                code: WireErrorCode.invalidParams, message: "\(error)"
+            ))
+        }
+    }
+
+    /// Lists identities. Never returns a token or a hash.
+    private func dispatchAgentList(_ request: WireRequest, peerUid: UInt32) async -> WireResponse {
+        if let denied = await requireOwner(request, peerUid: peerUid) { return denied }
+        guard let rbac else { return WireResponse.methodNotFound(id: request.id, method: request.method) }
+        let now = Date()
+        let rows = await rbac.registry.list().map { identity -> JSONValue in
+            .object([
+                "name": .string(identity.name),
+                "role": .string(identity.role.rawValue),
+                "scopes": .array(identity.scopes.map { .string($0) }),
+                "expires_at": .string(ISO8601DateFormatter().string(from: identity.expiresAt)),
+                "active": .bool(identity.revokedAt == nil && identity.expiresAt > now),
+            ])
+        }
+        return WireResponse(id: request.id, result: .object([
+            "mode": .string(rbac.mode.rawValue),
+            "agents": .array(rows),
+        ]))
+    }
+
+    private func dispatchAgentRevoke(_ request: WireRequest, peerUid: UInt32) async -> WireResponse {
+        if let denied = await requireOwner(request, peerUid: peerUid) { return denied }
+        guard let rbac else { return WireResponse.methodNotFound(id: request.id, method: request.method) }
+        guard case let .object(obj)? = request.params, case let .string(name)? = obj["name"] else {
+            return WireResponse(id: request.id, error: WireError(
+                code: WireErrorCode.invalidParams, message: "agent.revoke needs name"
+            ))
+        }
+        do {
+            try await rbac.presenceGate.authenticate(reason: "Revoke shikki agent '\(name)'")
+        } catch {
+            return WireResponse(id: request.id, error: WireError(
+                code: WireErrorCode.denied, message: "Denied: presence check failed (\(error))"
+            ))
+        }
+        let revoked = await rbac.registry.revoke(name: name)
+        return WireResponse(id: request.id, result: .object(["revoked": .bool(revoked)]))
     }
 
     // MARK: - Auth gate (CRIT-2)
@@ -571,30 +724,36 @@ public actor BrokerWireDispatcher {
         var result: [String: JSONValue] = ["locked": .bool(!unlocked)]
         if let reason  { result["reason"]  = .string(reason) }
         if let backend { result["backend"] = .string(backend) }
+        let heartbeat = await daemon.kernel.rotationHeartbeat()
+        var rotation: [String: JSONValue] = ["scheduled_jobs": .int(Int64(heartbeat.scheduledJobs))]
+        if let lastRun = heartbeat.lastRun { rotation["last_run"] = .string(ISO8601DateFormatter().string(from: lastRun)) }
+        if let lastOk = heartbeat.lastOk { rotation["last_ok"] = .bool(lastOk) }
+        if let lastError = heartbeat.lastError { rotation["last_error"] = .string(lastError) }
+        result["rotation"] = .object(rotation)
         return WireResponse(id: request.id, result: .object(result))
     }
 
-    /// Re-encrypt legacy plaintext vault ciphers in place and return a count (BR-10).
-    /// Reads each cipher via GET /api/ciphers, detects plaintext by the absence
-    /// of the EncString "2." prefix, encrypts with the current vault session key,
-    /// and writes back via PUT /api/ciphers/{id}.
-    /// Non-zero exit (WireErrorCode.internalError) when any item fails.
+    /// Re-encrypt legacy plaintext vault ciphers (BR-10), safely.
+    ///
+    /// `params.mode` is `"dry-run"` (the default: counts only, no write, no backup)
+    /// or `"apply"`: encrypted backup, backup verified and restore-tested on a copy,
+    /// rewrite, verify, automatic rollback on any failure. The reply carries counts
+    /// and opaque ids only, never an item name or a value.
     private func dispatchVaultReencrypt(_ request: WireRequest, peerUid: UInt32) async -> WireResponse {
         if let denied = await requireOwner(request, peerUid: peerUid) { return denied }
+        var apply = false
+        if case let .object(obj)? = request.params, case let .string(mode)? = obj["mode"] { apply = mode == "apply" }
         do {
-            let result = try await daemon.bwClient.reEncryptLegacyPlaintext(dryRun: false)
-            if !result.failures.isEmpty {
-                // BR-10: non-zero exit on any failure — surface as internalError so
-                // the CLI can exit non-zero and name the affected items.
-                let names = result.failures.keys.sorted().joined(separator: ", ")
+            let report = try await daemon.bwClient.safeReencrypt(apply: apply)
+            let data = try JSONEncoder().encode(report)
+            let json = try JSONDecoder().decode(JSONValue.self, from: data)
+            if !report.succeeded {
                 return WireResponse(id: request.id, error: WireError(
                     code: WireErrorCode.internalError,
-                    message: "vault.reencrypt partial failure (\(result.failures.count) item(s)): \(names)"
+                    message: "vault.reencrypt \(report.rolledBack ? "rolled back" : "failed"): \(report.failures.count) failure(s)"
                 ))
             }
-            return WireResponse(id: request.id, result: .object([
-                "count": .int(Int64(result.count)),
-            ]))
+            return WireResponse(id: request.id, result: json)
         } catch {
             return WireResponse(id: request.id, error: WireError(
                 code: WireErrorCode.internalError,
@@ -615,5 +774,19 @@ public actor BrokerWireDispatcher {
         }
         let data = try JSONEncoder().encode(value)
         return try JSONDecoder().decode(T.self, from: data)
+    }
+}
+
+/// Agent identities, the broker's RBAC mode, and the presence check that guards
+/// issuing and revoking tokens.
+public struct RBACPolicy: Sendable {
+    public let mode: RBACMode
+    public let registry: AgentRegistry
+    public let presenceGate: any BiometricGate
+
+    public init(mode: RBACMode, registry: AgentRegistry, presenceGate: any BiometricGate) {
+        self.mode = mode
+        self.registry = registry
+        self.presenceGate = presenceGate
     }
 }

@@ -1000,3 +1000,59 @@ private func IOKitMachineUUID() -> String? {
     return uuid
 }
 #endif
+
+// MARK: - Safe re-encryption (spec 02b4fc9d W5)
+
+extension VaultwardenClient {
+
+    /// A `CipherVault` view of this client's `/api/ciphers`, bound to the current session.
+    struct LiveCipherVault: CipherVault {
+        let client: VaultwardenClient
+
+        func listRaw() async throws -> [RawCipher] { try await client.listRawCiphers() }
+        func putRaw(_ cipher: RawCipher) async throws { try await client.putRawCipher(cipher) }
+    }
+
+    fileprivate func listRawCiphers() async throws -> [RawCipher] {
+        guard let token = await sessionCache.currentToken() else { throw VaultwardenClientError.notAuthenticated }
+        var request = URLRequest(url: baseURL.appendingPathComponent("api/ciphers"))
+        request.httpMethod = "GET"
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        let (data, response) = try await performRequest(request)
+        guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+            throw VaultwardenClientError.fetchSecretFailed(httpStatus: (response as? HTTPURLResponse)?.statusCode ?? 0)
+        }
+        guard let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let items = root["data"] as? [[String: Any]] else {
+            throw VaultwardenClientError.cipherResponseMalformed
+        }
+        return try items.map { item in
+            guard let id = item["id"] as? String else { throw VaultwardenClientError.cipherResponseMalformed }
+            return RawCipher(id: id, json: try JSONSerialization.data(withJSONObject: item, options: [.sortedKeys]))
+        }
+    }
+
+    /// PUTs the cipher's full original JSON with only name and notes changed, so
+    /// type, login, fields and folder survive the rewrite.
+    fileprivate func putRawCipher(_ cipher: RawCipher) async throws {
+        guard let token = await sessionCache.currentToken() else { throw VaultwardenClientError.notAuthenticated }
+        var request = URLRequest(url: baseURL.appendingPathComponent("api/ciphers/\(cipher.id)"))
+        request.httpMethod = "PUT"
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = cipher.json
+        let (_, response) = try await performRequest(request)
+        guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+            throw VaultwardenClientError.createCipherFailed(httpStatus: (response as? HTTPURLResponse)?.statusCode ?? 0)
+        }
+    }
+
+    /// Dry run (apply == false) or the full backed-up, verified, rollback-safe run.
+    public func safeReencrypt(apply: Bool, backupDirectory: URL) async throws -> SafeReencryptReport {
+        let keys = try await vaultKey.require()
+        let runner = SafeReencrypt(vault: LiveCipherVault(client: self), keys: keys)
+        if !apply { return try await runner.dryRun() }
+        let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "")
+        return try await runner.apply(backupURL: backupDirectory.appendingPathComponent("vault-\(stamp).svb"))
+    }
+}

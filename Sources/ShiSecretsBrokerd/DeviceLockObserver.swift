@@ -180,11 +180,19 @@ public actor DeviceLockObserver {
 
     private let source: any DeviceLockSignalSource
     private let bwClient: any BWClient
+    private let autoUnlocker: VaultAutoUnlocker?
     private var isRunning = false
 
-    public init(source: any DeviceLockSignalSource, bwClient: any BWClient) {
+    /// `autoUnlocker` is the fallback when the custody restore leaves the
+    /// vault locked: it reads the Keychain master password behind Touch ID.
+    public init(
+        source: any DeviceLockSignalSource,
+        bwClient: any BWClient,
+        autoUnlocker: VaultAutoUnlocker? = nil
+    ) {
         self.source   = source
         self.bwClient = bwClient
+        self.autoUnlocker = autoUnlocker
     }
 
     /// Start observing. Idempotent.
@@ -229,6 +237,9 @@ public actor DeviceLockObserver {
         // (keeping the lock surface minimal per BR-06).
         if let prod = bwClient as? ProductionBWClient {
             await prod.restorePersistedKey()
+        }
+        if let autoUnlocker {
+            await autoUnlocker.unlockIfLocked()
         }
     }
 }

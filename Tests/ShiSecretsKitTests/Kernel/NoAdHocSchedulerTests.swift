@@ -79,7 +79,16 @@ struct NoAdHocSchedulerTests {
         // <=10s for the brokerd unix socket to appear and exits. The test's
         // intent is "no ad-hoc rotation/cron primitives"; a bounded
         // one-shot poll for a foreign-system file does not violate it.
-        let allowlisted: Set<String> = ["SessionCache.swift", "LoginCommand.swift"]
+        //
+        // KernelScheduler.swift holds ShikkiKernel's clock: it IS the kernel job
+        // scheduler this test requires rotation to run on, so its one sleep is the
+        // mechanism, not an ad-hoc timer beside it.
+        //
+        // Main.swift sleeps between sealed-wait retries while the daemon waits for
+        // Keychain credentials to be seeded; that is the unseal poll, not rotation.
+        let allowlisted: Set<String> = [
+            "SessionCache.swift", "LoginCommand.swift", "KernelScheduler.swift", "Main.swift",
+        ]
 
         var violations: [(URL, String)] = []
         for url in scanned {

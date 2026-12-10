@@ -1,4 +1,5 @@
 import Foundation
+import ShiSecretsKit
 
 // BrokerdSettings — TOML config loader for the broker daemon.
 //
@@ -40,9 +41,13 @@ public struct BrokerdSettings: Sendable, Equatable {
 
     // MARK: - Init
 
-    public init(scopeAllowlist: [String], vaultURL: URL?) {
+    /// `[rbac] mode`: `owner-ambient` (default) or `enforce`.
+    public let rbacMode: RBACMode
+
+    public init(scopeAllowlist: [String], vaultURL: URL?, rbacMode: RBACMode = .ownerAmbient) {
         self.scopeAllowlist = scopeAllowlist
         self.vaultURL = vaultURL
+        self.rbacMode = rbacMode
     }
 
     // MARK: - Convenience
@@ -144,6 +149,7 @@ public struct BrokerdSettings: Sendable, Equatable {
         var currentSection: String? = nil
         var scopeAllowlist: [String] = []
         var vaultURL: URL? = nil
+        var rbacMode: RBACMode = .ownerAmbient
 
         let lines = text.components(separatedBy: "\n")
         for rawLine in lines {
@@ -170,6 +176,13 @@ public struct BrokerdSettings: Sendable, Equatable {
 
             if currentSection == "scope" && key == "allowlist" {
                 scopeAllowlist = try parseStringArray(rawValue)
+            } else if currentSection == "rbac" && key == "mode" {
+                guard let mode = RBACMode(rawValue: stripQuotes(rawValue)) else {
+                    throw BrokerdSettingsError.malformedTOML(
+                        reason: "[rbac] mode must be \"owner-ambient\" or \"enforce\", got: \(rawValue)"
+                    )
+                }
+                rbacMode = mode
             } else if currentSection == nil && key == "vault_url" {
                 let stripped = stripQuotes(rawValue)
                 if !stripped.isEmpty, let url = URL(string: stripped) {
@@ -178,7 +191,7 @@ public struct BrokerdSettings: Sendable, Equatable {
             }
         }
 
-        return BrokerdSettings(scopeAllowlist: scopeAllowlist, vaultURL: vaultURL)
+        return BrokerdSettings(scopeAllowlist: scopeAllowlist, vaultURL: vaultURL, rbacMode: rbacMode)
     }
 
     /// Parse a single-line TOML string array: `["foo", "bar", "baz"]`.

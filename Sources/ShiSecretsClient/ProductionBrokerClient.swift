@@ -147,7 +147,19 @@ public actor ProductionBrokerClient: BrokerClient {
         var backend: String?
         if case let .string(r) = obj["reason"] { reason = r }
         if case let .string(b) = obj["backend"] { backend = b }
-        return VaultStatus(locked: locked, reason: reason, backend: backend)
+        return VaultStatus(locked: locked, reason: reason, backend: backend, rotation: Self.decodeRotation(obj["rotation"]))
+    }
+
+    /// Decodes the `rotation` object of vault.status. Nil when absent or malformed.
+    static func decodeRotation(_ value: JSONValue?) -> RotationHeartbeat? {
+        guard case let .object(rot)? = value, case let .int(jobs) = rot["scheduled_jobs"] else { return nil }
+        var lastRun: Date?
+        if case let .string(text) = rot["last_run"] { lastRun = ISO8601DateFormatter().date(from: text) }
+        var lastOk: Bool?
+        if case let .bool(ok) = rot["last_ok"] { lastOk = ok }
+        var lastError: String?
+        if case let .string(err) = rot["last_error"] { lastError = err }
+        return RotationHeartbeat(scheduledJobs: Int(jobs), lastRun: lastRun, lastOk: lastOk, lastError: lastError)
     }
 
     /// Drop the vault key from memory and custody store (vault.lock).
@@ -165,21 +177,23 @@ public actor ProductionBrokerClient: BrokerClient {
         _ = try await call(method: "vault.simulate.device_unlock", params: .object([:]))
     }
 
-    /// Re-encrypt legacy plaintext vault entries in place (vault.reencrypt, BR-10).
+    /// Re-encrypt legacy plaintext vault entries (vault.reencrypt, BR-10).
+    ///
+    /// Always the safe path: encrypted backup, verification, rollback on failure.
+    /// `count` is the number of ciphers rewritten; `failures` is keyed by opaque id.
     public func vaultReencrypt() async throws -> VaultReencryptResult {
-        let result = try await call(method: "vault.reencrypt", params: .object([:]))
-        guard case let .object(obj) = result,
-              case let .int(count) = obj["count"] else {
-            throw BrokerClientError.wireDecodeFailed("vault.reencrypt expected {count: Int}")
+        let report = try await vaultReencryptSafe(apply: true)
+        return VaultReencryptResult(count: report.reencrypted, failures: report.failures)
+    }
+
+    /// Safe re-encrypt (spec 02b4fc9d W5). `apply == false` is a dry run: counts only.
+    public func vaultReencryptSafe(apply: Bool) async throws -> SafeReencryptReport {
+        let result = try await call(method: "vault.reencrypt", params: .object(["mode": .string(apply ? "apply" : "dry-run")]))
+        let data = try JSONEncoder().encode(result)
+        guard let report = try? JSONDecoder().decode(SafeReencryptReport.self, from: data) else {
+            throw BrokerClientError.wireDecodeFailed("vault.reencrypt expected a SafeReencryptReport")
         }
-        // failures is optional — omitted when empty.
-        var failures: [String: String] = [:]
-        if case let .object(failObj) = obj["failures"] {
-            for (k, v) in failObj {
-                if case let .string(reason) = v { failures[k] = reason }
-            }
-        }
-        return VaultReencryptResult(count: Int(count), failures: failures)
+        return report
     }
 
     // MARK: - Internals

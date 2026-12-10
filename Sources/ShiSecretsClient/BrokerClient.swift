@@ -63,10 +63,19 @@ public struct VaultStatus: Sendable, Equatable {
     public let locked: Bool
     public let reason: String?
     public let backend: String?
-    public init(locked: Bool, reason: String? = nil, backend: String? = nil) {
+    /// Rotation heartbeat: scheduled jobs and the newest run. Nil from a broker
+    /// that predates it.
+    public let rotation: RotationHeartbeat?
+    public init(
+        locked: Bool,
+        reason: String? = nil,
+        backend: String? = nil,
+        rotation: RotationHeartbeat? = nil
+    ) {
         self.locked = locked
         self.reason = reason
         self.backend = backend
+        self.rotation = rotation
     }
 }
 

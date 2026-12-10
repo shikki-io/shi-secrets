@@ -58,6 +58,9 @@ struct VWCipherItemResponse: Encodable, Sendable {
 struct VWCipherListItem: Encodable, Sendable {
     let id: String
     let name: String
+    /// A real Vaultwarden list carries the whole cipher; the safe re-encrypt
+    /// PUTs that body back, so the fake lists the notes too.
+    let notes: String
 }
 
 /// Response body for GET /api/ciphers.
