@@ -70,7 +70,7 @@ public struct ShiSecretURI: Sendable, Equatable, Hashable, CustomStringConvertib
     /// Parses a raw string into a validated `ShiSecretURI`.
     ///
     /// - Throws: `ParseError` if the string is not a valid `shi-secret://` URI.
-    public static func parse(_ raw: String) throws -> ShiSecretURI {
+    public static func parse(_ raw: String) throws(ParseError) -> ShiSecretURI {
         // Fast-path rejection for the legacy scheme with an explicit migration hint.
         if raw.hasPrefix("vault://") {
             throw ParseError.legacyVaultScheme(original: raw)
