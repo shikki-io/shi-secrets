@@ -100,7 +100,7 @@ public struct BrokerdSettings: Sendable, Equatable {
     }
 
     /// Load from the canonical default path `~/.shikki/settings/secrets-brokerd.toml`.
-    public static func loadOrDefault(homeDirectory: String = NSHomeDirectory()) -> BrokerdSettings {
+    public static func loadOrDefault(homeDirectory: String = BrokerHome.path()) -> BrokerdSettings {
         let path = (homeDirectory as NSString)
             .appendingPathComponent(".shikki/settings/secrets-brokerd.toml")
         return loadOrDefault(from: URL(fileURLWithPath: path))

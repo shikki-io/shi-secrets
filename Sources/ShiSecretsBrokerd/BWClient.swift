@@ -142,11 +142,18 @@ public protocol BWClient: BWClientWriteBack, Sendable {
 
     /// Backed-up, verified, rollback-safe re-encrypt (spec 02b4fc9d W5). `apply == false` only counts.
     func safeReencrypt(apply: Bool) async throws -> SafeReencryptReport
+
+    /// Read-only counts of the vault (spec 02b4fc9d W5). Writes nothing.
+    func vaultAudit() async throws -> VaultAuditReport
 }
 
 extension BWClient {
     /// Conformers without a real vault have nothing to protect; they report not wired.
     public func safeReencrypt(apply: Bool) async throws -> SafeReencryptReport {
+        throw VaultReencryptError.notWired
+    }
+
+    public func vaultAudit() async throws -> VaultAuditReport {
         throw VaultReencryptError.notWired
     }
 }
@@ -463,9 +470,14 @@ public actor ProductionBWClient: BWClient {
         return VaultReencryptResult(count: report.rewritten, failures: report.failures)
     }
 
+    public func vaultAudit() async throws -> VaultAuditReport {
+        guard let vc = vaultClient else { throw VaultReencryptError.notWired }
+        return try await vc.vaultAudit()
+    }
+
     public func safeReencrypt(apply: Bool) async throws -> SafeReencryptReport {
         guard let vc = vaultClient else { throw VaultReencryptError.notWired }
-        let backups = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".shikki/backups/secrets")
+        let backups = URL(fileURLWithPath: BrokerHome.path()).appendingPathComponent(".shikki/backups/secrets")
         return try await vc.safeReencrypt(apply: apply, backupDirectory: backups)
     }
 }

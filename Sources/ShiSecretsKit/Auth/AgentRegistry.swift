@@ -94,7 +94,7 @@ public actor AgentRegistry {
     }
 
     /// `~/.shikki/secrets-agents.json`.
-    public static func defaultURL(home: String = NSHomeDirectory()) -> URL {
+    public static func defaultURL(home: String = BrokerHome.path()) -> URL {
         URL(fileURLWithPath: home).appendingPathComponent(".shikki/secrets-agents.json")
     }
 

@@ -231,7 +231,7 @@ struct ShiSecretsBrokerProcessE2E {
             "SHIKKI_E2E_CLIENT_SECRET": Self.fixtureClientSecret,
             "SHIKKI_E2E_VAULT_URL":     "http://127.0.0.1:\(server.port)",
             "SHIKKI_BROKER_SOCKET":     socketPath,
-            "HOME":                     NSHomeDirectory(),
+            "HOME":                     try BrokerSandbox(scope: "broker-process").home,
             "PATH":                     "/usr/bin:/bin:/usr/local/bin",
         ]
         let broker2 = Process()
@@ -275,7 +275,7 @@ struct ShiSecretsBrokerProcessE2E {
             "SHIKKI_E2E_CLIENT_SECRET": fixtureClientSecret,
             "SHIKKI_E2E_VAULT_URL":     "http://127.0.0.1:\(server.port)",
             "SHIKKI_BROKER_SOCKET":     socketPath,
-            "HOME":                     NSHomeDirectory(),
+            "HOME":                     try BrokerSandbox(scope: "broker-process").home,
             "PATH":                     "/usr/bin:/bin:/usr/local/bin",
         ]
 

@@ -1047,6 +1047,11 @@ extension VaultwardenClient {
         }
     }
 
+    /// Read-only counts by type and by plaintext / encrypted / error.
+    public func vaultAudit() async throws -> VaultAuditReport {
+        try await VaultAudit.run(vault: LiveCipherVault(client: self), keys: try await vaultKey.require())
+    }
+
     /// Dry run (apply == false) or the full backed-up, verified, rollback-safe run.
     public func safeReencrypt(apply: Bool, backupDirectory: URL) async throws -> SafeReencryptReport {
         let keys = try await vaultKey.require()

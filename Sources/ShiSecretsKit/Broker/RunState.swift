@@ -1,5 +1,16 @@
 import Foundation
 
+/// The home directory the broker keeps its files under.
+///
+/// `$HOME` first: on macOS `NSHomeDirectory()` ignores it, so a test broker
+/// launched with a sandbox `HOME` would otherwise write into the real one.
+public enum BrokerHome {
+    public static func path(environment: [String: String] = ProcessInfo.processInfo.environment) -> String {
+        if let home = environment["HOME"], !home.isEmpty { return home }
+        return NSHomeDirectory()
+    }
+}
+
 /// Persisted record of why the daemon is sealed, read by `shi secrets status`.
 public struct SealedState: Codable, Equatable, Sendable {
     public let reason: String
@@ -13,7 +24,7 @@ public struct SealedState: Codable, Equatable, Sendable {
     }
 
     /// `~/.shikki/run/secrets-brokerd.sealed`.
-    public static func defaultURL(home: String = NSHomeDirectory()) -> URL {
+    public static func defaultURL(home: String = BrokerHome.path()) -> URL {
         URL(fileURLWithPath: home).appendingPathComponent(".shikki/run/secrets-brokerd.sealed")
     }
 
@@ -34,7 +45,7 @@ public struct LastExit: Codable, Equatable, Sendable {
     }
 
     /// `~/.shikki/run/secrets-brokerd.lastexit`.
-    public static func defaultURL(home: String = NSHomeDirectory()) -> URL {
+    public static func defaultURL(home: String = BrokerHome.path()) -> URL {
         URL(fileURLWithPath: home).appendingPathComponent(".shikki/run/secrets-brokerd.lastexit")
     }
 

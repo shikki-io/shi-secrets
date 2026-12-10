@@ -42,7 +42,7 @@ public actor BrokerWireDispatcher {
 
     /// The `secret.*` verbs the agent registry guards.
     private static let rbacGuardedMethods: Set<String> = [
-        "secret.get", "secret.set", "secret.delete", "secret.list", "secret.rotate",
+        "secret.get", "secret.set", "secret.delete", "secret.list", "secret.rotate", "audit.recent",
     ]
 
     /// Decode a `WireRequest` and route it to the matching handler. The
@@ -79,6 +79,12 @@ public actor BrokerWireDispatcher {
             }
         }
         switch request.method {
+
+        case "audit.recent":
+            return await dispatchAuditRecent(request, peerUid: peerUid)
+
+        case "vault.audit":
+            return await dispatchVaultAudit(request, peerUid: peerUid)
 
         case "agent.add":
             return await dispatchAgentAdd(request, peerUid: peerUid)
@@ -331,6 +337,38 @@ public actor BrokerWireDispatcher {
         }
         let revoked = await rbac.registry.revoke(name: name)
         return WireResponse(id: request.id, result: .object(["revoked": .bool(revoked)]))
+    }
+
+    // MARK: - audit.recent / vault.audit
+
+    /// The newest audit rows (at most 100). Owner uid, and an owner token under
+    /// rbac enforce. Rows hold reference names only, never a value.
+    private func dispatchAuditRecent(_ request: WireRequest, peerUid: UInt32) async -> WireResponse {
+        if let denied = await requireOwner(request, peerUid: peerUid) { return denied }
+        let rows = await daemon.audit.all().suffix(100).map { row -> JSONValue in
+            var object: [String: JSONValue] = [
+                "ts": .string(ISO8601DateFormatter().string(from: row.ts)),
+                "secret_name": .string(row.secretName),
+                "allow": .string(row.allow.rawValue),
+                "token_jti": .string(row.tokenJti),
+            ]
+            if let reason = row.reason { object["reason"] = .string(reason.rawValue) }
+            return .object(object)
+        }
+        return WireResponse(id: request.id, result: .object(["rows": .array(Array(rows))]))
+    }
+
+    /// Read-only vault counts. Never an item name.
+    private func dispatchVaultAudit(_ request: WireRequest, peerUid: UInt32) async -> WireResponse {
+        if let denied = await requireOwner(request, peerUid: peerUid) { return denied }
+        do {
+            let data = try JSONEncoder().encode(try await daemon.bwClient.vaultAudit())
+            return WireResponse(id: request.id, result: try JSONDecoder().decode(JSONValue.self, from: data))
+        } catch {
+            return WireResponse(id: request.id, error: WireError(
+                code: WireErrorCode.internalError, message: "vault.audit failed: \(error)"
+            ))
+        }
     }
 
     // MARK: - Auth gate (CRIT-2)

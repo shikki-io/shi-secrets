@@ -263,8 +263,11 @@ public struct ShiSecretsPlugin: PluginCLISurface {
     /// `shi secrets vault reencrypt [--apply] [--json]`: dry run unless `--apply`.
     private static func runVault(args: [String]) async -> Int32 {
         let rest = Array(args.dropFirst())
+        if rest.first == "audit", Set(rest.dropFirst()).isSubset(of: ["--json"]) {
+            return await SecretsVaultAuditCommand(json: rest.contains("--json")).run()
+        }
         guard rest.first == "reencrypt" else {
-            fputs("Usage: shi secrets vault reencrypt [--apply] [--json]\n", stderr)
+            fputs("Usage: shi secrets vault <audit [--json] | reencrypt [--apply] [--json]>\n", stderr)
             return rest.first == "--help" || rest.first == "-h" ? 0 : 1
         }
         let flags = Set(rest.dropFirst())

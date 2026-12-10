@@ -29,9 +29,49 @@ import ShiSecretsKit
 public actor ProductionBrokerClient: BrokerClient {
 
     public let socket: SocketConnection
+    private let agentToken: String?
 
-    public init(socket: SocketConnection = SocketConnection()) {
+    /// - Parameter agentToken: sent with every `secret.*` and `audit.recent`
+    ///   request. Defaults to `$SHIKKI_AGENT_TOKEN`, so an agent process needs no
+    ///   code change and no operator action.
+    public init(
+        socket: SocketConnection = SocketConnection(),
+        agentToken: String? = ProcessInfo.processInfo.environment["SHIKKI_AGENT_TOKEN"]
+    ) {
         self.socket = socket
+        self.agentToken = agentToken
+    }
+
+    /// One audit row as the broker reports it.
+    public struct AuditEntry: Sendable, Equatable {
+        public let secretName: String
+        public let allow: String
+        public let reason: String?
+    }
+
+    /// The newest audit rows (owner only).
+    public func auditRecent() async throws -> [AuditEntry] {
+        let result = try await call(method: "audit.recent", params: .object([:]))
+        guard case let .object(obj) = result, case let .array(rows)? = obj["rows"] else {
+            throw BrokerClientError.wireDecodeFailed("audit.recent expected {rows: []}")
+        }
+        return rows.compactMap { row in
+            guard case let .object(r) = row, case let .string(name)? = r["secret_name"],
+                  case let .string(allow)? = r["allow"] else { return nil }
+            var reason: String?
+            if case let .string(text)? = r["reason"] { reason = text }
+            return AuditEntry(secretName: name, allow: allow, reason: reason)
+        }
+    }
+
+    /// Read-only vault counts (vault.audit).
+    public func vaultAudit() async throws -> VaultAuditReport {
+        let result = try await call(method: "vault.audit", params: .object([:]))
+        let data = try JSONEncoder().encode(result)
+        guard let report = try? JSONDecoder().decode(VaultAuditReport.self, from: data) else {
+            throw BrokerClientError.wireDecodeFailed("vault.audit expected a VaultAuditReport")
+        }
+        return report
     }
 
     // MARK: - secret.*
@@ -200,6 +240,12 @@ public actor ProductionBrokerClient: BrokerClient {
 
     private func call(method: String, params: JSONValue) async throws -> JSONValue {
         let id = UUID().uuidString
+        var params = params
+        if let agentToken, !agentToken.isEmpty, method.hasPrefix("secret.") || method == "audit.recent",
+           case var .object(object) = params {
+            object["agent_token"] = .string(agentToken)
+            params = .object(object)
+        }
         let req = WireRequest(method: method, params: params, id: id)
         let resp = try await socket.roundTrip(req)
         if let err = resp.error {

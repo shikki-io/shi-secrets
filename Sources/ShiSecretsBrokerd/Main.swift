@@ -204,7 +204,7 @@ struct BrokerMain {
         // allowlist. Only secret.get is gated.
         let brokerdSettings = BrokerdSettings.loadOrDefault()
         try? BrokerdSettings.writeDefaultIfMissing(
-            at: URL(fileURLWithPath: (NSHomeDirectory() as NSString)
+            at: URL(fileURLWithPath: (BrokerHome.path() as NSString)
                 .appendingPathComponent(".shikki/settings/secrets-brokerd.toml"))
         )
         if brokerdSettings.isWildcardAllowlist {
@@ -354,7 +354,14 @@ struct BrokerMain {
 
         // The kernel registered the rotation jobs in start(); this is what puts
         // them on a clock. Before it, nothing ever ran them.
-        await kernel.start(clock: SystemKernelClock(), history: JobHistoryStore(url: JobHistoryStore.defaultURL()))
+        var kernelClock: any KernelClock = SystemKernelClock()
+        if devArgs.dryRun,
+           let raw = ProcessInfo.processInfo.environment["SHIKKI_E2E_ROTATION_TICK_SECONDS"],
+           let cap = TimeInterval(raw), cap > 0 {
+            try await daemon.registerKernelJobs()
+            kernelClock = CappedKernelClock(cap: cap)
+        }
+        await kernel.start(clock: kernelClock, history: JobHistoryStore(url: JobHistoryStore.defaultURL()))
 
         // ── 4. Signal handling for graceful shutdown ───────────────────────
         // Signal handlers are nonisolated C functions; they hand off to the

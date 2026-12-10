@@ -16,6 +16,18 @@ public struct SystemKernelClock: KernelClock {
     }
 }
 
+/// The system clock with every sleep cut to at most `cap`. Only the broker's
+/// `--dry-run` mode uses it, so a process test sees a real tick in seconds
+/// instead of waiting for the 300 s hot interval.
+public struct CappedKernelClock: KernelClock {
+    private let cap: TimeInterval
+    public init(cap: TimeInterval) { self.cap = cap }
+    public func now() async -> Date { Date() }
+    public func sleep(for seconds: TimeInterval) async throws {
+        try await Task.sleep(for: .seconds(min(seconds, cap)))
+    }
+}
+
 /// A clock that only moves when told to. `advance(by:)` wakes every sleeper
 /// whose deadline has passed, in deadline order.
 public actor ManualKernelClock: KernelClock {
@@ -122,7 +134,7 @@ public actor JobHistoryStore {
     }
 
     /// `~/.shikki/run/secrets-job-history.json`.
-    public static func defaultURL(home: String = NSHomeDirectory()) -> URL {
+    public static func defaultURL(home: String = BrokerHome.path()) -> URL {
         URL(fileURLWithPath: home).appendingPathComponent(".shikki/run/secrets-job-history.json")
     }
 

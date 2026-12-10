@@ -1,0 +1,69 @@
+// ReEncryptLegacyE2ETests: a vault holding legacy plaintext items comes out of
+// the safe re-encrypt with plaintext=0 and errors=0, and the items decrypt (R6).
+// Real broker binary against FakeVaultwardenServer.
+//
+// kagami-scope: ShiSecretsE2ETests
+
+import Foundation
+import ShellKit
+import ShiSecretsClient
+import Testing
+
+@Suite("ReEncryptLegacyE2ETests", .serialized, .timeLimit(.minutes(4)))
+struct ReEncryptLegacyE2ETests {
+
+    static let password = "LegacyMasterPw99!"
+    static let email = "legacy@e2e.local"
+
+    @Test("audit, dry run, apply: plaintext 3 to 0, errors 0, items read back, backup kept in the broker's HOME")
+    func legacyVaultComesOutClean() async throws {
+        let sandbox = try BrokerSandbox(scope: "reencrypt-legacy")
+        defer { sandbox.cleanUp() }
+        let socketPath = sandbox.makeSocketPath()
+
+        let server = try FakeVaultwardenServer(
+            clientID: "e2e-legacy-id", clientSecret: "e2e-legacy-secret-xxxx",
+            masterPassword: Self.password, email: Self.email
+        )
+        try await server.start()
+        defer { server.stop() }
+        for i in 1...3 { _ = server.seedPlaintextCipher(name: "legacy-\(i)", notes: "legacy-value-\(i)") }
+
+        let binaryPath = try await VaultCustodyE2ETests.resolveBinary()
+        let env = sandbox.brokerEnvironment(
+            clientID: "e2e-legacy-id", clientSecret: "e2e-legacy-secret-xxxx",
+            vaultPort: server.port, socketPath: socketPath
+        )
+        let broker = try sandbox.launchBroker(binaryPath: binaryPath, socketPath: socketPath, environment: env)
+        defer { _ = broker.terminate() }
+        try await E2ESupport.waitForBrokerSocket(socketPath, timeout: 15)
+
+        let client = ProductionBrokerClient(socket: SocketConnection(socketPath: socketPath), agentToken: nil)
+        try await client.vaultUnlock(masterPassword: Self.password, email: Self.email)
+
+        let before = try await client.vaultAudit()
+        #expect(before.overall.total == 3)
+        #expect(before.overall.plaintext == 3)
+
+        let dry = try await client.vaultReencryptSafe(apply: false)
+        #expect(dry.reencrypted == 3)
+        #expect(dry.expectedFailures == 0)
+        let untouched = try await client.vaultAudit()
+        #expect(untouched.overall == before.overall, "a dry run writes nothing")
+
+        let applied = try await client.vaultReencryptSafe(apply: true)
+        #expect(applied.succeeded)
+        #expect(applied.backupVerified && applied.restoreTestedOnCopy)
+
+        let after = try await client.vaultAudit()
+        #expect(after.overall.plaintext == 0)
+        #expect(after.overall.errors == 0)
+        #expect(after.overall.encrypted == 3)
+        try server.assertCiphersAreEncrypted()
+        let value = try await client.get(name: "legacy-2")
+        #expect(value == "legacy-value-2")
+
+        let backup = try #require(applied.backupPath)
+        #expect(backup.hasPrefix(sandbox.home), "test runs never write backups into the real home")
+    }
+}
