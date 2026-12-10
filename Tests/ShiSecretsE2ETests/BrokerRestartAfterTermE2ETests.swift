@@ -9,6 +9,7 @@
 // kagami-scope: ShiSecretsE2ETests
 
 #if os(macOS)
+import CoreKit
 import Foundation
 import ShellKit
 import Testing
@@ -18,16 +19,36 @@ struct BrokerRestartAfterTermE2ETests {
 
     private static let throttle = 10
 
+    private struct LaunchdJob: Encodable {
+        let label: String
+        let programArguments: [String]
+        let environmentVariables: [String: String]
+        let keepAlive: Bool
+        let runAtLoad: Bool
+        let throttleInterval: Int
+        let standardErrorPath: String
+
+        enum CodingKeys: String, CodingKey {
+            case label = "Label"
+            case programArguments = "ProgramArguments"
+            case environmentVariables = "EnvironmentVariables"
+            case keepAlive = "KeepAlive"
+            case runAtLoad = "RunAtLoad"
+            case throttleInterval = "ThrottleInterval"
+            case standardErrorPath = "StandardErrorPath"
+        }
+    }
+
     /// One output file per call: reading a reused file would return an earlier answer.
     private func launchctl(_ arguments: [String], output base: URL) async throws -> (code: Int32, text: String) {
         let output = base.appendingPathExtension(String(UUID().uuidString.prefix(8)))
         let process = try DetachedProcess(
-            ["/bin/launchctl"] + arguments,
+            ["launchctl"] + arguments,
             environment: ["PATH": "/usr/bin:/bin"],
             output: .file(output)
         )
         let code = await process.exitCode()
-        return (code, (try? String(contentsOf: output, encoding: .utf8)) ?? "")
+        return (code, try String(contentsOf: output, encoding: .utf8))
     }
 
     private func runningPid(target: String, output: URL) async throws -> pid_t? {
@@ -44,12 +65,12 @@ struct BrokerRestartAfterTermE2ETests {
         let sandbox = try BrokerSandbox(scope: "restart-after-term")
         defer { sandbox.cleanUp() }
         let socketPath = sandbox.makeSocketPath()
-        let logFile = sandbox.directory.appendingPathComponent("broker.log")
-        let ctlOutput = sandbox.directory.appendingPathComponent("launchctl.out")
-        let plistURL = sandbox.directory.appendingPathComponent("job.plist")
+        let logFile = sandbox.directory.appending(component: "broker.log")
+        let ctlOutput = sandbox.directory.appending(component: "launchctl.out")
+        let plistURL = sandbox.directory.appending(component: "job.plist")
         let label = "io.shikki.test.brokerd-restart.\(UUID().uuidString.prefix(8))"
-        let domain = "gui/\(getuid())"
-        let target = "\(domain)/\(label)"
+        let domain = ["gui", String(getuid())].joined(separator: PathVocabulary.wireSeparator)
+        let target = [domain, label].joined(separator: PathVocabulary.wireSeparator)
 
         let server = try FakeVaultwardenServer(
             clientID: "e2e-restart-id", clientSecret: "e2e-restart-secret-xxxx",
@@ -59,19 +80,19 @@ struct BrokerRestartAfterTermE2ETests {
         defer { server.stop() }
 
         let binaryPath = try await VaultCustodyE2ETests.resolveBinary()
-        let plist: [String: Any] = [
-            "Label": label,
-            "ProgramArguments": [binaryPath, "--dry-run", "--socket", socketPath],
-            "EnvironmentVariables": sandbox.brokerEnvironment(
+        let job = LaunchdJob(
+            label: label,
+            programArguments: [binaryPath, "--dry-run", "--socket", socketPath],
+            environmentVariables: sandbox.brokerEnvironment(
                 clientID: "e2e-restart-id", clientSecret: "e2e-restart-secret-xxxx",
                 vaultPort: server.port, socketPath: socketPath
             ),
-            "KeepAlive": true,
-            "RunAtLoad": true,
-            "ThrottleInterval": Self.throttle,
-            "StandardErrorPath": logFile.path,
-        ]
-        try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0).write(to: plistURL)
+            keepAlive: true,
+            runAtLoad: true,
+            throttleInterval: Self.throttle,
+            standardErrorPath: logFile.path
+        )
+        try PropertyListEncoder().encode(job).write(to: plistURL)
 
         let loaded = try await launchctl(["bootstrap", domain, plistURL.path], output: ctlOutput)
         try #require(loaded.code == 0, "launchctl bootstrap failed: \(loaded.text)")
@@ -95,7 +116,7 @@ struct BrokerRestartAfterTermE2ETests {
             #expect(second != nil, "launchd did not restart the broker within 60 s; first pid \(first); launchctl print: \(afterWait)")
             try await E2ESupport.waitForBrokerSocket(socketPath, timeout: 20)
 
-            let log = (try? String(contentsOf: logFile, encoding: .utf8)) ?? ""
+            let log = try String(contentsOf: logFile, encoding: .utf8)
             #expect(log.contains("stop requested by SIGTERM from pid \(me)"), "log was: \(log)")
         } catch {
             _ = try? await launchctl(["bootout", target], output: ctlOutput)

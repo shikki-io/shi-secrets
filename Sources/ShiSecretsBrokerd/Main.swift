@@ -150,7 +150,7 @@ struct BrokerMain {
             signingKey = unsealedKey
             let prod = ProductionBWClient()
             await prod.wire(client: prodVault)
-            // spec 7c2e9a14 W1/W4: wire AppleKeychainCustody (BR-02) and attempt
+            // Wire AppleKeychainCustody (BR-02) and attempt
             // a silent key restore so a process restart after a clean unlock
             // does not require a master-password re-entry (BR-04).
             // AppleKeychainCustody.checkAvailability() throws dataProtectionUnavailable
@@ -360,7 +360,7 @@ struct BrokerMain {
         // them on a clock. Before it, nothing ever ran them.
         var kernelClock: any KernelClock = SystemKernelClock()
         if devArgs.dryRun,
-           let raw = ProcessInfo.processInfo.environment["SHIKKI_E2E_ROTATION_TICK_SECONDS"],
+           let raw = SecretsEnvKey.value(.e2eRotationTickSeconds),
            let cap = TimeInterval(raw), cap > 0 {
             try await daemon.registerKernelJobs()
             kernelClock = CappedKernelClock(cap: cap)
@@ -401,10 +401,10 @@ struct BrokerMain {
             #endif
         }
         let agentsURL = devArgs.dryRun || devArgs.enabled
-            ? ProcessInfo.processInfo.environment["SHIKKI_E2E_AGENTS_FILE"].map { URL(fileURLWithPath: $0) }
+            ? SecretsEnvKey.value(.e2eAgentsFile).map { URL(filePath: $0) }
             : AgentRegistry.defaultURL()
         if brokerdSettings.rbacMode == .ownerAmbient {
-            log("shikki-secrets-brokerd: WARN rbac mode is owner-ambient: any process of this uid reads secrets without a token. Set [rbac] mode = \"enforce\" in ~/.shikki/settings/secrets-brokerd.toml once agent tokens are issued.")
+            log("shikki-secrets-brokerd: WARN rbac mode is owner-ambient: any process of this uid reads secrets without a token. Set [rbac] mode = \"enforce\" in \(SecretsPaths.settings().path) once agent tokens are issued.")
         }
         let rbac = RBACPolicy(
             mode: brokerdSettings.rbacMode,

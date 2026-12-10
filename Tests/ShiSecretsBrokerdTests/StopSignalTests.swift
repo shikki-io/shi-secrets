@@ -11,11 +11,11 @@ struct StopSignalTests {
     func namesSender() {
         let line = StopSignal.describe(
             StopSignal.Record(signal: SIGTERM, senderPid: 1),
-            processName: { _ in "/sbin/launchd" }
+            processName: { _ in "launchd" }
         )
         #expect(line.contains("SIGTERM"))
         #expect(line.contains("pid 1"))
-        #expect(line.contains("/sbin/launchd"))
+        #expect(line.contains("launchd"))
     }
 
     @Test("a sender that is already gone is reported as an unknown program, not dropped")

@@ -129,13 +129,17 @@ public actor JobHistoryStore {
         if let url, let data = try? Data(contentsOf: url) {
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .iso8601
-            records = (try? decoder.decode([JobRunRecord].self, from: data)) ?? []
+            do {
+                records = try decoder.decode([JobRunRecord].self, from: data)
+            } catch {
+                FileHandle.standardError.write(Data("job history unreadable, starting empty: \(error)\n".utf8))
+            }
         }
     }
 
     /// `~/.shikki/run/secrets-job-history.json`.
     public static func defaultURL(home: String = BrokerHome.path()) -> URL {
-        URL(fileURLWithPath: home).appendingPathComponent(".shikki/run/secrets-job-history.json")
+        SecretsPaths.run("secrets-job-history.json", home: home)
     }
 
     public func record(_ run: JobRunRecord) {

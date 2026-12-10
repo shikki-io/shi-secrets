@@ -489,7 +489,7 @@ public actor ProductionBWClient: BWClient {
 
     public func safeReencrypt(apply: Bool) async throws -> SafeReencryptReport {
         guard let vc = vaultClient else { throw VaultReencryptError.notWired }
-        let backups = URL(fileURLWithPath: BrokerHome.path()).appendingPathComponent(".shikki/backups/secrets")
+        let backups = SecretsPaths.vaultBackups()
         return try await vc.safeReencrypt(apply: apply, backupDirectory: backups)
     }
 }

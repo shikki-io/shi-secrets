@@ -53,7 +53,7 @@ struct RotationSchedulerTests {
     }
 
     private func historyURL(_ scope: String) throws -> URL {
-        try TestScratch.forPackage().makeScratchDir(scope: scope).appendingPathComponent("history.json")
+        try TestScratch.forPackage().makeScratchDir(scope: scope).appending(component: "history.json")
     }
 
     private let epoch = Date(timeIntervalSince1970: 1_800_000_000)

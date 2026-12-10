@@ -3,7 +3,7 @@ import Foundation
 
 // SafeReencrypt: re-encrypting a live vault with a backup, a dry run and a rollback.
 //
-// spec 02b4fc9d W5. The plain re-encrypt rewrites every plaintext cipher in place
+// The plain re-encrypt rewrites every plaintext cipher in place
 // and has no way back. This wraps it:
 //
 //   1. back up every cipher, encrypted with a key derived from the vault key;
@@ -30,18 +30,29 @@ public struct RawCipher: Sendable, Equatable {
         self.json = json
     }
 
-    var object: [String: Any]? {
-        (try? JSONSerialization.jsonObject(with: json)) as? [String: Any]
+    var object: [String: JSONValue]? {
+        guard case let .object(fields)? = try? JSONDecoder().decode(JSONValue.self, from: json) else { return nil }
+        return fields
     }
 
-    public var name: String? { object?["name"] as? String }
-    public var notes: String? { object?["notes"] as? String }
+    private func text(_ field: String) -> String? {
+        guard case let .string(value)? = object?[field] else { return nil }
+        return value
+    }
 
-    /// sha256 of the raw JSON with keys sorted, so a re-serialisation compares equal.
+    public var name: String? { text("name") }
+    public var notes: String? { text("notes") }
+
+    /// The JSON with keys sorted, so a re-serialisation compares equal.
+    static func canonical(_ fields: [String: JSONValue]) throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        return try encoder.encode(JSONValue.object(fields))
+    }
+
+    /// sha256 of the canonical JSON.
     public var digest: String {
-        guard let object, let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]) else {
-            return SHA256.hash(data: json).hex
-        }
+        guard let object, let data = try? Self.canonical(object) else { return SHA256.hash(data: json).hex }
         return SHA256.hash(data: data).hex
     }
 
@@ -50,9 +61,9 @@ public struct RawCipher: Sendable, Equatable {
 
     func replacing(name: String, notes: String?) -> RawCipher? {
         guard var object else { return nil }
-        object["name"] = name
-        if let notes { object["notes"] = notes }
-        guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]) else { return nil }
+        object["name"] = .string(name)
+        if let notes { object["notes"] = .string(notes) }
+        guard let data = try? Self.canonical(object) else { return nil }
         return RawCipher(id: id, json: data)
     }
 }

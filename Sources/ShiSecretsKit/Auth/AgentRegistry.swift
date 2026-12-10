@@ -89,13 +89,21 @@ public actor AgentRegistry {
         if let url, let data = try? Data(contentsOf: url) {
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .iso8601
-            identities = (try? decoder.decode([AgentIdentity].self, from: data)) ?? []
+            do {
+                identities = try decoder.decode([AgentIdentity].self, from: data)
+            } catch {
+                let aside = url.appendingPathExtension("unreadable")
+                try? FileManager.default.moveItem(at: url, to: aside)
+                FileHandle.standardError.write(Data(
+                    "agent registry unreadable, every agent token is refused; file kept as \(aside.lastPathComponent): \(error)\n".utf8
+                ))
+            }
         }
     }
 
     /// `~/.shikki/secrets-agents.json`.
     public static func defaultURL(home: String = BrokerHome.path()) -> URL {
-        URL(fileURLWithPath: home).appendingPathComponent(".shikki/secrets-agents.json")
+        SecretsPaths.agents(home: home)
     }
 
     // MARK: - Issue / revoke / list
@@ -191,11 +199,7 @@ public actor AgentRegistry {
 
     static func mintToken() -> String {
         let bytes = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
-        let encoded = bytes.base64EncodedString()
-            .replacingOccurrences(of: "+", with: "-")
-            .replacingOccurrences(of: "/", with: "_")
-            .replacingOccurrences(of: "=", with: "")
-        return tokenPrefix + encoded
+        return tokenPrefix + bytes.map { String(format: "%02x", $0) }.joined()
     }
 
     static func hash(_ token: String) -> String {

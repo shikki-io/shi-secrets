@@ -93,9 +93,9 @@ struct StatusReportsLockAndLastExitTests {
     @Test("run-state files round-trip through disk")
     func roundTrip() throws {
         let dir = try TestScratch.forPackage().makeScratchDir(scope: "status-roundtrip")
-        let url = dir.appendingPathComponent("lastexit")
+        let url = dir.appending(component: "lastexit")
         try LastExit(at: epoch, summary: "s").write(to: url)
         #expect(LastExit.read(from: url) == LastExit(at: epoch, summary: "s"))
-        #expect(SealedState.read(from: dir.appendingPathComponent("missing")) == nil)
+        #expect(SealedState.read(from: dir.appending(component: "missing")) == nil)
     }
 }

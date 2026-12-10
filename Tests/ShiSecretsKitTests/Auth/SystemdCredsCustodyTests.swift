@@ -45,7 +45,7 @@ struct SystemdCredsCustodyTests {
 
     /// A SystemdCredsCustody backed by the fake runner (no subprocess).
     private func fakeCustody(dir: String, error: VaultKeyCustodyError? = nil) -> SystemdCredsCustody {
-        let blobPath = (dir as NSString).appendingPathComponent("vault.cred")
+        let blobPath = URL(filePath: dir).appending(component: "vault.cred").path
         return SystemdCredsCustody(
             blobPath: blobPath,
             runner: FakeSystemdCredsRunner(forcedError: error)
@@ -79,7 +79,7 @@ struct SystemdCredsCustodyTests {
         // (the no-op stub ignores both blobPath and runner, but the
         // init still compiles on macOS for this purpose).
         let custody = SystemdCredsCustody(
-            blobPath: (tmpDir as NSString).appendingPathComponent("vault.cred"),
+            blobPath: URL(filePath: tmpDir).appending(component: "vault.cred").path,
             runner: FakeSystemdCredsRunner(
                 forcedError: VaultKeyCustodyError.tpmUnavailable(reason: "not linux")
             )
@@ -160,7 +160,7 @@ struct SystemdCredsCustodyTests {
         defer { try? scratch.removeScratchDir(URL(fileURLWithPath: tmpDir)) }
 
         let custody = fakeCustody(dir: tmpDir)
-        let blobPath = (tmpDir as NSString).appendingPathComponent("vault.cred")
+        let blobPath = URL(filePath: tmpDir).appending(component: "vault.cred").path
 
         // Store something to create the blob.
         try await custody.store(makeKeyPair())

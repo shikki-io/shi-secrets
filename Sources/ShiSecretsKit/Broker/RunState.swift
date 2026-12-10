@@ -1,3 +1,4 @@
+import CoreKit
 import Foundation
 
 /// The home directory the broker keeps its files under.
@@ -6,7 +7,7 @@ import Foundation
 /// launched with a sandbox `HOME` would otherwise write into the real one.
 public enum BrokerHome {
     public static func path(environment: [String: String] = ProcessInfo.processInfo.environment) -> String {
-        if let home = environment["HOME"], !home.isEmpty { return home }
+        if let home = TypedEnvironment(environment)[SecretsEnvKey.home] { return home }
         return NSHomeDirectory()
     }
 }
@@ -25,7 +26,7 @@ public struct SealedState: Codable, Equatable, Sendable {
 
     /// `~/.shikki/run/secrets-brokerd.sealed`.
     public static func defaultURL(home: String = BrokerHome.path()) -> URL {
-        URL(fileURLWithPath: home).appendingPathComponent(".shikki/run/secrets-brokerd.sealed")
+        SecretsPaths.run("secrets-brokerd.sealed", home: home)
     }
 
     public func write(to url: URL) throws { try RunStateFile.write(self, to: url) }
@@ -46,7 +47,7 @@ public struct LastExit: Codable, Equatable, Sendable {
 
     /// `~/.shikki/run/secrets-brokerd.lastexit`.
     public static func defaultURL(home: String = BrokerHome.path()) -> URL {
-        URL(fileURLWithPath: home).appendingPathComponent(".shikki/run/secrets-brokerd.lastexit")
+        SecretsPaths.run("secrets-brokerd.lastexit", home: home)
     }
 
     public func write(to url: URL) throws { try RunStateFile.write(self, to: url) }

@@ -13,8 +13,8 @@ import Foundation
 //   FileBackedVaultKeyCustody  — file on disk; used by --dry-run + E2E tests.
 //   InMemoryVaultKeyCustody    — pure in-memory; used by unit tests.
 //
-// W1 adds: AppleKeychainCustody (kSecAttrAccessibleWhenUnlockedThisDeviceOnly).
-// W3 adds: SystemdCredsCustody (systemd-creds + TPM2).
+// Also: AppleKeychainCustody (kSecAttrAccessibleWhenUnlockedThisDeviceOnly).
+// Also: SystemdCredsCustody (systemd-creds + TPM2).
 
 // MARK: - Error
 

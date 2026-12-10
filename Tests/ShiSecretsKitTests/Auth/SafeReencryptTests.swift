@@ -41,11 +41,13 @@ struct SafeReencryptTests {
 
     private let keys = SymmetricKeyPair(encKey: SymmetricKey(size: .bits256), macKey: SymmetricKey(size: .bits256))
 
-    private func cipher(_ id: String, name: String, notes: String? = nil, extra: [String: Any] = [:]) -> RawCipher {
-        var object: [String: Any] = ["id": id, "name": name, "type": 1, "login": ["username": "u-\(id)"]]
-        if let notes { object["notes"] = notes }
-        for (k, v) in extra { object[k] = v }
-        return RawCipher(id: id, json: try! JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]))
+    private func cipher(_ id: String, name: String, notes: String? = nil) -> RawCipher {
+        var object: [String: JSONValue] = [
+            "id": .string(id), "name": .string(name), "type": .int(1),
+            "login": .object(["username": .string("u-\(id)")]),
+        ]
+        if let notes { object["notes"] = .string(notes) }
+        return RawCipher(id: id, json: try! JSONEncoder().encode(JSONValue.object(object)))
     }
 
     private func encrypted(_ id: String, _ plain: String) throws -> RawCipher {
@@ -62,7 +64,7 @@ struct SafeReencryptTests {
     }
 
     private func backupURL(_ scope: String) throws -> URL {
-        try TestScratch.forPackage().makeScratchDir(scope: scope).appendingPathComponent("vault.svb")
+        try TestScratch.forPackage().makeScratchDir(scope: scope).appending(component: "vault.svb")
     }
 
     @Test("dry run reports counts, expects 0 failures, and writes nothing")
@@ -101,8 +103,8 @@ struct SafeReencryptTests {
         let name = try BitwardenCrypto.decrypt(try EncString.parse(try #require(first.name)), using: keys)
         #expect(name == "alpha-name")
         let object = try #require(first.object)
-        #expect((object["login"] as? [String: Any])?["username"] as? String == "u-p1", "fields other than name and notes survive")
-        #expect(object["type"] as? Int == 1)
+        #expect(object["login"] == .object(["username": .string("u-p1")]), "fields other than name and notes survive")
+        #expect(object["type"] == .int(1))
     }
 
     @Test("the backup file is encrypted: no name or note appears in it, and it opens only with the key")

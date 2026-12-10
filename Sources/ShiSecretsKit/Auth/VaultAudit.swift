@@ -38,7 +38,8 @@ public struct VaultAuditReport: Sendable, Codable, Equatable {
 public enum VaultAudit {
 
     private static func typeLabel(_ cipher: RawCipher) -> String {
-        switch cipher.object?["type"] as? Int {
+        guard case let .int(type)? = cipher.object?["type"] else { return "unknown" }
+        switch type {
         case 1: return "login"
         case 2: return "secure-note"
         case 3: return "card"

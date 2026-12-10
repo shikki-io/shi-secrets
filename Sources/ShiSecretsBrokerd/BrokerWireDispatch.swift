@@ -118,15 +118,15 @@ public actor BrokerWireDispatcher {
         case "vault.status":
             return await dispatchVaultStatus(request, peerUid: peerUid)
 
-        // spec 7c2e9a14 W0 — vault.lock drops key from memory + custody (BR-06).
+        // vault.lock drops key from memory + custody (BR-06).
         case "vault.lock":
             return await dispatchVaultLock(request, peerUid: peerUid)
 
-        // spec 7c2e9a14 W4 — vault.reencrypt lists plaintext entries, returns count (BR-10).
+        // vault.reencrypt lists plaintext entries, returns count (BR-10).
         case "vault.reencrypt":
             return await dispatchVaultReencrypt(request, peerUid: peerUid)
 
-        // spec 7c2e9a14 W2 — test-only simulation verbs (dev/dry-run mode).
+        // test-only simulation verbs (dev/dry-run mode).
         // These are NEVER accessible in production (denied when simulationLockSource is nil).
         case "vault.simulate.device_lock":
             return await dispatchSimulateDeviceLock(request, peerUid: peerUid)

@@ -14,10 +14,10 @@ struct VaultAuditTests {
     private let otherKeys = SymmetricKeyPair(encKey: SymmetricKey(size: .bits256), macKey: SymmetricKey(size: .bits256))
 
     private func cipher(_ id: String, type: Int, name: String?, notes: String? = nil) throws -> RawCipher {
-        var object: [String: Any] = ["id": id, "type": type]
-        if let name { object["name"] = name }
-        if let notes { object["notes"] = notes }
-        return RawCipher(id: id, json: try JSONSerialization.data(withJSONObject: object))
+        var object: [String: JSONValue] = ["id": .string(id), "type": .int(Int64(type))]
+        if let name { object["name"] = .string(name) }
+        if let notes { object["notes"] = .string(notes) }
+        return RawCipher(id: id, json: try JSONEncoder().encode(JSONValue.object(object)))
     }
 
     private func enc(_ text: String, _ pair: SymmetricKeyPair? = nil) throws -> String {
@@ -56,7 +56,7 @@ struct VaultAuditTests {
     @Test("after a safe re-encrypt the audit shows no plaintext")
     func cleanAfterReencrypt() async throws {
         let vault = InMemoryCipherVault([try cipher("1", type: 2, name: "n", notes: "v")])
-        let url = try TestScratch.forPackage().makeScratchDir(scope: "vault-audit").appendingPathComponent("vault.svb")
+        let url = try TestScratch.forPackage().makeScratchDir(scope: "vault-audit").appending(component: "vault.svb")
 
         _ = try await SafeReencrypt(vault: vault, keys: keys).apply(backupURL: url)
         let report = try await VaultAudit.run(vault: vault, keys: keys)

@@ -135,7 +135,7 @@ public struct SystemdCredsCustody: VaultKeyCustody, Sendable {
     /// and wins over the state directory.
     public init(stateDirectory: String, credentialsDirectory: String? = nil) {
         let base = credentialsDirectory ?? stateDirectory
-        self.blobPath = (base as NSString).appendingPathComponent("vault.cred")
+        self.blobPath = URL(filePath: base).appending(component: "vault.cred").path
         self.runner   = ProductionSystemdCredsRunner()
     }
 

@@ -4,6 +4,7 @@
 //
 // kagami-scope: ShiSecretsE2ETests
 
+import ShiSecretsKit
 import Foundation
 import ShellKit
 import ShiSecretsClient
@@ -48,7 +49,7 @@ struct RotationHeartbeatE2ETests {
         let lastRun = try #require(heartbeat?.lastRun, "no rotation run within 30 s")
         #expect(lastRun >= started)
         #expect(heartbeat?.lastOk == true)
-        let history = sandbox.directory.appendingPathComponent(".shikki/run/secrets-job-history.json")
+        let history = SecretsPaths.run("secrets-job-history.json", home: sandbox.home)
         #expect(FileManager.default.fileExists(atPath: history.path), "the run is persisted under the broker's HOME")
     }
 }

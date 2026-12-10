@@ -3,6 +3,7 @@
 //
 // Tests never touch the real Keychain: every input is a synthetic BootstrapError.
 
+import CoreKit
 import CoreKitTestSupport
 import Foundation
 import Testing
@@ -18,11 +19,10 @@ private actor CallLog {
     func attempt() -> Int { attempts += 1; return attempts }
 }
 
-private final class StopFlag: @unchecked Sendable {
-    private let lock = NSLock()
-    private var value = false
-    func set() { lock.lock(); value = true; lock.unlock() }
-    func get() -> Bool { lock.lock(); defer { lock.unlock() }; return value }
+private final class StopFlag: Sendable {
+    private let value = LockedState(false)
+    func set() { value.withLock { $0 = true } }
+    func get() -> Bool { value.withLock { $0 } }
 }
 
 @Suite("Sealed wait: missing Keychain credentials never exit the daemon")
@@ -30,7 +30,7 @@ struct SealedExitTests {
 
     private func stateURL() throws -> URL {
         try TestScratch.forPackage().makeScratchDir(scope: "sealed-wait")
-            .appendingPathComponent("secrets-brokerd.sealed")
+            .appending(component: "secrets-brokerd.sealed")
     }
 
     @Test("keychainCredentialsMissing and keychainCredentialsMalformed are sealed")

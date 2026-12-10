@@ -248,7 +248,7 @@ public struct DryRunBootstrap: Sendable {
         let bw = ProductionBWClient()
         await bw.wire(client: vaultClient)
 
-        // spec 7c2e9a14 W0: file-backed custody for E2E tests.
+        // File-backed custody for E2E tests.
         // SHIKKI_E2E_CUSTODY_FILE — path to the vault key file.
         // If present, wire the custody and try to restore a persisted key
         // so that a restarted broker in a multi-launch test scenario

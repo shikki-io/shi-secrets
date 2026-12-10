@@ -1,3 +1,4 @@
+import CoreKit
 import Foundation
 import ShiSecretsKit
 
@@ -52,12 +53,14 @@ public protocol DeviceLockSignalSource: Sendable {
 /// No OS calls. Used by DeviceLockE2ETests via the wire-protocol simulation
 /// verbs (`vault.simulate.device_lock` / `vault.simulate.device_unlock`)
 /// which are only available in --dry-run mode.
-public final class ManualDeviceLockSignalSource: DeviceLockSignalSource, @unchecked Sendable {
+public final class ManualDeviceLockSignalSource: DeviceLockSignalSource {
 
-    // Stored callbacks. @unchecked Sendable because they are written once
-    // (in start()) and then only read/called from the simulation path.
-    private var lockCallback:   (@Sendable () -> Void)?
-    private var unlockCallback: (@Sendable () -> Void)?
+    private struct Callbacks: Sendable {
+        var lock: (@Sendable () -> Void)?
+        var unlock: (@Sendable () -> Void)?
+    }
+
+    private let callbacks = LockedState(Callbacks())
 
     public init() {}
 
@@ -65,23 +68,21 @@ public final class ManualDeviceLockSignalSource: DeviceLockSignalSource, @unchec
         onLock: @escaping @Sendable () -> Void,
         onUnlock: @escaping @Sendable () -> Void
     ) {
-        lockCallback   = onLock
-        unlockCallback = onUnlock
+        callbacks.withLock { $0 = Callbacks(lock: onLock, unlock: onUnlock) }
     }
 
     public func stop() {
-        lockCallback   = nil
-        unlockCallback = nil
+        callbacks.withLock { $0 = Callbacks() }
     }
 
     /// Fire a simulated screen-lock event (callable from the wire dispatcher).
     public func fireLock() {
-        lockCallback?()
+        callbacks.withLock { $0.lock }?()
     }
 
     /// Fire a simulated screen-unlock event (callable from the wire dispatcher).
     public func fireUnlock() {
-        unlockCallback?()
+        callbacks.withLock { $0.unlock }?()
     }
 }
 
@@ -97,13 +98,17 @@ import AppKit
 /// Sleeps also fire the lock callback because a sleeping display leaves the
 /// vault key exposed. On wake, we rely on the unlock callback (the unlock
 /// notification fires when the user authenticates, not when the display wakes).
-public final class SystemDeviceLockSignalSource: DeviceLockSignalSource, @unchecked Sendable {
+public final class SystemDeviceLockSignalSource: DeviceLockSignalSource {
 
-    // @unchecked Sendable: tokens are written once and only read from the
-    // background notification queue; callbacks are constants after start().
-    private var tokens: [Any] = []
-    private var lockCallback:   (@Sendable () -> Void)?
-    private var unlockCallback: (@Sendable () -> Void)?
+    private struct Callbacks: Sendable {
+        var lock: (@Sendable () -> Void)?
+        var unlock: (@Sendable () -> Void)?
+    }
+
+    private let callbacks = LockedState(Callbacks())
+    /// Observer handles are not Sendable. Only `start` and `stop` touch them,
+    /// both called by the one `DeviceLockObserver` actor that owns this source.
+    private nonisolated(unsafe) var tokens: [any NSObjectProtocol] = []
 
     public init() {}
 
@@ -111,53 +116,49 @@ public final class SystemDeviceLockSignalSource: DeviceLockSignalSource, @unchec
         onLock: @escaping @Sendable () -> Void,
         onUnlock: @escaping @Sendable () -> Void
     ) {
-        lockCallback   = onLock
-        unlockCallback = onUnlock
+        callbacks.withLock { $0 = Callbacks(lock: onLock, unlock: onUnlock) }
 
         let dnc = DistributedNotificationCenter.default()
         tokens.append(dnc.addObserver(
             forName: NSNotification.Name("com.apple.screenIsLocked"),
             object: nil, queue: nil
-        ) { [weak self] _ in self?.lockCallback?() })
+        ) { [callbacks] _ in callbacks.withLock { $0.lock }?() })
 
         tokens.append(dnc.addObserver(
             forName: NSNotification.Name("com.apple.screenIsUnlocked"),
             object: nil, queue: nil
-        ) { [weak self] _ in self?.unlockCallback?() })
+        ) { [callbacks] _ in callbacks.withLock { $0.unlock }?() })
 
         // Display sleep also effectively locks the vault (BR-03).
         let nc = NSWorkspace.shared.notificationCenter
         tokens.append(nc.addObserver(
             forName: NSWorkspace.screensDidSleepNotification,
             object: nil, queue: nil
-        ) { [weak self] _ in self?.lockCallback?() })
+        ) { [callbacks] _ in callbacks.withLock { $0.lock }?() })
 
         tokens.append(nc.addObserver(
             forName: NSWorkspace.screensDidWakeNotification,
             object: nil, queue: nil
-        ) { [weak self] _ in self?.unlockCallback?() })
+        ) { [callbacks] _ in callbacks.withLock { $0.unlock }?() })
     }
 
     public func stop() {
         let dnc = DistributedNotificationCenter.default()
         let nc  = NSWorkspace.shared.notificationCenter
         for token in tokens {
-            if let obs = token as? NSObjectProtocol {
-                dnc.removeObserver(obs)
-                nc.removeObserver(obs)
-                NotificationCenter.default.removeObserver(obs)
-            }
+            dnc.removeObserver(token)
+            nc.removeObserver(token)
+            NotificationCenter.default.removeObserver(token)
         }
         tokens = []
-        lockCallback   = nil
-        unlockCallback = nil
+        callbacks.withLock { $0 = Callbacks() }
     }
 }
 
 #else
 
 /// Linux/other-platform stub — no screen-lock concept; never fires events.
-public final class SystemDeviceLockSignalSource: DeviceLockSignalSource, @unchecked Sendable {
+public final class SystemDeviceLockSignalSource: DeviceLockSignalSource {
     public init() {}
     public func start(onLock: @escaping @Sendable () -> Void, onUnlock: @escaping @Sendable () -> Void) {}
     public func stop() {}

@@ -22,7 +22,7 @@ struct AgentUnattendedFetchE2ETests {
         defer { sandbox.cleanUp() }
         let socketPath = sandbox.makeSocketPath()
 
-        let settings = sandbox.directory.appendingPathComponent(".shikki/settings/secrets-brokerd.toml")
+        let settings = SecretsPaths.settings(home: sandbox.home)
         try FileManager.default.createDirectory(at: settings.deletingLastPathComponent(), withIntermediateDirectories: true)
         try """
         [scope]
@@ -32,7 +32,7 @@ struct AgentUnattendedFetchE2ETests {
         mode = "enforce"
         """.write(to: settings, atomically: true, encoding: .utf8)
 
-        let agentsFile = sandbox.directory.appendingPathComponent("agents.json")
+        let agentsFile = sandbox.directory.appending(component: "agents.json")
         let seed = AgentRegistry(url: agentsFile)
         let owner = try await seed.add(name: "operator", role: .owner, scopes: ["**"], ttl: 600)
         let agent = try await seed.add(name: "ci-bot", scopes: ["ci/**"], ttl: 600)

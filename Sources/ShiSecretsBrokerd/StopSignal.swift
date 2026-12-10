@@ -17,7 +17,7 @@ public enum StopSignal {
         public let senderPid: Int32
     }
 
-    private struct Slot: @unchecked Sendable {
+    private struct Slot: Sendable {
         var signal: Int32 = 0
         var senderPid: Int32 = 0
     }

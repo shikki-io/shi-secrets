@@ -38,8 +38,8 @@ enum RehearseCopy {
                 password = String(cString: getpass("Master password (not stored): "))
             }
             try await bw.unlock(masterPassword: password, email: email)
-            let backup = URL(fileURLWithPath: BrokerHome.path())
-                .appendingPathComponent(".shikki/backups/secrets/rehearsal-\(Int(Date().timeIntervalSince1970)).svb")
+            let backup = SecretsPaths.vaultBackups()
+                .appending(component: "rehearsal-\(Int(Date().timeIntervalSince1970)).svb")
             let report = try await bw.rehearseOnCopy(backupURL: backup)
             for line in report.lines() { print(line) }
             return report.succeeded ? 0 : 1

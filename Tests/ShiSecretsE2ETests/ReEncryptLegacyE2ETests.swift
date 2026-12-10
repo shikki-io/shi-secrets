@@ -71,8 +71,8 @@ struct ReEncryptLegacyE2ETests {
     func rehearsalNeverWritesTheServer() async throws {
         let sandbox = try BrokerSandbox(scope: "rehearse-copy")
         defer { sandbox.cleanUp() }
-        let output = sandbox.directory.appendingPathComponent("rehearsal.out")
-        let passwordFile = sandbox.directory.appendingPathComponent("pw")
+        let output = sandbox.directory.appending(component: "rehearsal.out")
+        let passwordFile = sandbox.directory.appending(component: "pw")
         try Self.password.write(to: passwordFile, atomically: true, encoding: .utf8)
 
         let server = try FakeVaultwardenServer(
@@ -88,13 +88,13 @@ struct ReEncryptLegacyE2ETests {
             clientID: "e2e-copy-id", clientSecret: "e2e-copy-secret-xxxx", vaultPort: server.port
         )
         let process = try DetachedProcess(
-            ["/bin/sh", "-c", "\"$0\" --rehearse-copy --dry-run --email \"$1\" --password-stdin < \"$2\"",
+            ["sh", "-c", "\"$0\" --rehearse-copy --dry-run --email \"$1\" --password-stdin < \"$2\"",
              binaryPath, Self.email, passwordFile.path],
             environment: env,
             output: .file(output)
         )
         let code = await process.exitCode()
-        let text = (try? String(contentsOf: output, encoding: .utf8)) ?? ""
+        let text = try String(contentsOf: output, encoding: .utf8)
 
         #expect(code == 0, "output: \(text)")
         #expect(text.contains("all: total=2 plaintext=2 encrypted=0 errors=0"))

@@ -1,3 +1,4 @@
+import CoreKit
 import CoreKitTestSupport
 import Foundation
 import Testing
@@ -9,12 +10,11 @@ import Testing
 @Suite("Agent RBAC")
 struct AgentRBACTests {
 
-    private final class Box: @unchecked Sendable {
-        private let lock = NSLock()
-        private var date: Date
-        init(_ date: Date) { self.date = date }
-        var now: Date { lock.lock(); defer { lock.unlock() }; return date }
-        func advance(_ seconds: TimeInterval) { lock.lock(); date = date.addingTimeInterval(seconds); lock.unlock() }
+    private final class Box: Sendable {
+        private let date: LockedState<Date>
+        init(_ date: Date) { self.date = LockedState(date) }
+        var now: Date { date.withLock { $0 } }
+        func advance(_ seconds: TimeInterval) { date.withLock { $0 = $0.addingTimeInterval(seconds) } }
     }
 
     private let epoch = Date(timeIntervalSince1970: 1_800_000_000)
@@ -74,7 +74,7 @@ struct AgentRBACTests {
     @Test("revocation takes effect at once and survives a restart")
     func revoke() async throws {
         let box = Box(epoch)
-        let url = try TestScratch.forPackage().makeScratchDir(scope: "agent-rbac-revoke").appendingPathComponent("agents.json")
+        let url = try TestScratch.forPackage().makeScratchDir(scope: "agent-rbac-revoke").appending(component: "agents.json")
         let reg = registry(box, url: url)
         let issued = try await reg.add(name: "ci-bot", scopes: ["ovh/*"], ttl: 600)
         #expect(await reg.revoke(name: "ci-bot"))
@@ -87,7 +87,7 @@ struct AgentRBACTests {
 
     @Test("an unknown token is refused and the file holds only a hash, never the token")
     func hashOnly() async throws {
-        let url = try TestScratch.forPackage().makeScratchDir(scope: "agent-rbac-hash").appendingPathComponent("agents.json")
+        let url = try TestScratch.forPackage().makeScratchDir(scope: "agent-rbac-hash").appending(component: "agents.json")
         let reg = registry(Box(epoch), url: url)
         let issued = try await reg.add(name: "ci-bot", scopes: ["ovh/*"], ttl: 600)
 

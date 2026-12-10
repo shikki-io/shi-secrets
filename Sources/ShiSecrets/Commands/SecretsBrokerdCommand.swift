@@ -25,6 +25,8 @@
 // NEVER call `swift build` — that is a dev-pipeline concern. The pre-built
 // binary is installed by `shi pickup shi-secrets` into ~/.shikki/bin/.
 
+import ShiSecretsKit
+import CoreKit
 import Foundation
 
 public struct SecretsBrokerdCommand {
@@ -175,18 +177,18 @@ public enum BrokerdLaunchPlan {
     /// `~/Library/LaunchAgents/io.shikki.secrets-brokerd.plist`, the only
     /// directory launchd loads user agents from.
     public static func canonicalPlist(home: String) -> String {
-        "\(home)/Library/LaunchAgents/\(label).plist"
+        URL(filePath: home).appending(components: "Library", "LaunchAgents", "\(label).plist").path
     }
 
     /// `~/.shikki/LaunchAgents/io.shikki.secrets-brokerd.plist`, a copy launchd
     /// never loads on its own and that carries a stale KeepAlive.
     public static func staleCopy(home: String) -> String {
-        "\(home)/.shikki/LaunchAgents/\(label).plist"
+        SecretsPaths.launchAgents(home: home).appending(component: "\(label).plist").path
     }
 
-    public static func domain(uid: uid_t) -> String { "gui/\(uid)" }
+    public static func domain(uid: uid_t) -> String { ["gui", String(uid)].joined(separator: PathVocabulary.wireSeparator) }
 
-    public static func target(uid: uid_t) -> String { "gui/\(uid)/\(label)" }
+    public static func target(uid: uid_t) -> String { [domain(uid: uid), label].joined(separator: PathVocabulary.wireSeparator) }
 
     /// Renames the stale copy to `.RETIRED-<yyyyMMdd>` when it exists. Returns
     /// the new path, or nil when there was nothing to retire.

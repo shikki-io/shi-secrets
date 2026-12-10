@@ -25,7 +25,7 @@ struct BrokerStopSenderE2ETests {
         let sandbox = try BrokerSandbox(scope: "stop-sender")
         defer { sandbox.cleanUp() }
         let socketPath = sandbox.makeSocketPath()
-        let logFile = sandbox.directory.appendingPathComponent("broker.log")
+        let logFile = sandbox.directory.appending(component: "broker.log")
 
         let server = try FakeVaultwardenServer(
             clientID: Self.clientID,
@@ -55,7 +55,7 @@ struct BrokerStopSenderE2ETests {
         #expect(kill(broker.processIdentifier, SIGTERM) == 0)
         let exit = await broker.exitCode()
 
-        let log = (try? String(contentsOf: logFile, encoding: .utf8)) ?? ""
+        let log = try String(contentsOf: logFile, encoding: .utf8)
         #expect(exit == 0, "a requested stop is a clean exit")
         #expect(log.contains("stop requested by SIGTERM from pid \(me)"), "log was: \(log)")
         #expect(log.contains("accept loop exited"))

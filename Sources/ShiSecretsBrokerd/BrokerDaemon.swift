@@ -127,7 +127,7 @@ public actor BrokerDaemon {
     /// required by `ShiSecretsModule`.
     public let adminVerifier: AdminActionVerifier?
 
-    // spec 7c2e9a14 W2: DeviceLockObserver + test seam.
+    // DeviceLockObserver + test seam.
     // Both are nil until wireDeviceLock(_:simulationSource:) is called.
     // Not init parameters — keeps BrokerDaemon.init non-breaking.
     public var deviceLockObserver: DeviceLockObserver?

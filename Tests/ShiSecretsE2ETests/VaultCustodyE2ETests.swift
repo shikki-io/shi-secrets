@@ -203,7 +203,7 @@ struct VaultCustodyE2ETests {
         var violatingPaths: [String] = []
         let enumerator = FileManager.default.enumerator(atPath: sandbox.home)
         while let name = enumerator?.nextObject() as? String {
-            let path = (sandbox.home as NSString).appendingPathComponent(name)
+            let path = sandbox.directory.appending(path: name).path
             var isDir: ObjCBool = false
             FileManager.default.fileExists(atPath: path, isDirectory: &isDir)
             guard !isDir.boolValue else { continue }
@@ -247,7 +247,7 @@ struct VaultCustodyE2ETests {
 
     static func resolveBinary() async throws -> String {
         let cwd = FileManager.default.currentDirectoryPath
-        let path = (cwd as NSString).appendingPathComponent(".build/debug/shi-secrets-brokerd")
+        let path = URL(filePath: cwd).appending(components: ".build", "debug", "shi-secrets-brokerd").path
         if !FileManager.default.fileExists(atPath: path) {
             // ShellKit, not a raw Process: timeout + process-group escalation.
             _ = try await TimedShellExecutor().run(

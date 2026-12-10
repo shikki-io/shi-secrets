@@ -680,7 +680,7 @@ public actor VaultwardenClient {
         let encName  = try BitwardenCrypto.encrypt(name,  using: keys)
         let encValue = try BitwardenCrypto.encrypt(value, using: keys)
 
-        let url = baseURL.appendingPathComponent("api/ciphers")
+        let url = baseURL.appending(components: "api", "ciphers")
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
@@ -731,7 +731,7 @@ public actor VaultwardenClient {
     public func listSecrets() async throws -> [[String: String]] {
         let token = try await validToken()
 
-        let url = baseURL.appendingPathComponent("api/ciphers")
+        let url = baseURL.appending(components: "api", "ciphers")
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
@@ -779,7 +779,7 @@ public actor VaultwardenClient {
     /// cannot decrypt, which is where you most want to check.
     public func auditEncryption() async throws -> EncryptionAudit {
         let token = try await validToken()
-        var request = URLRequest(url: baseURL.appendingPathComponent("api/ciphers"))
+        var request = URLRequest(url: baseURL.appending(components: "api", "ciphers"))
         request.httpMethod = "GET"
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
 
@@ -842,7 +842,7 @@ public actor VaultwardenClient {
         var report = ReEncryptionReport()
         report.dryRun = dryRun
 
-        var listRequest = URLRequest(url: baseURL.appendingPathComponent("api/ciphers"))
+        var listRequest = URLRequest(url: baseURL.appending(components: "api", "ciphers"))
         listRequest.httpMethod = "GET"
         listRequest.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         let (listData, listResponse) = try await performRequest(listRequest)
@@ -1015,20 +1015,22 @@ extension VaultwardenClient {
 
     fileprivate func listRawCiphers() async throws -> [RawCipher] {
         guard let token = await sessionCache.currentToken() else { throw VaultwardenClientError.notAuthenticated }
-        var request = URLRequest(url: baseURL.appendingPathComponent("api/ciphers"))
+        var request = URLRequest(url: baseURL.appending(components: "api", "ciphers"))
         request.httpMethod = "GET"
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         let (data, response) = try await performRequest(request)
         guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
             throw VaultwardenClientError.fetchSecretFailed(httpStatus: (response as? HTTPURLResponse)?.statusCode ?? 0)
         }
-        guard let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-              let items = root["data"] as? [[String: Any]] else {
+        struct CipherList: Decodable { let data: [JSONValue] }
+        guard let list = try? JSONDecoder().decode(CipherList.self, from: data) else {
             throw VaultwardenClientError.cipherResponseMalformed
         }
-        return try items.map { item in
-            guard let id = item["id"] as? String else { throw VaultwardenClientError.cipherResponseMalformed }
-            return RawCipher(id: id, json: try JSONSerialization.data(withJSONObject: item, options: [.sortedKeys]))
+        return try list.data.map { item in
+            guard case let .object(fields) = item, case let .string(id)? = fields["id"] else {
+                throw VaultwardenClientError.cipherResponseMalformed
+            }
+            return RawCipher(id: id, json: try RawCipher.canonical(fields))
         }
     }
 
@@ -1036,7 +1038,7 @@ extension VaultwardenClient {
     /// type, login, fields and folder survive the rewrite.
     fileprivate func putRawCipher(_ cipher: RawCipher) async throws {
         guard let token = await sessionCache.currentToken() else { throw VaultwardenClientError.notAuthenticated }
-        var request = URLRequest(url: baseURL.appendingPathComponent("api/ciphers/\(cipher.id)"))
+        var request = URLRequest(url: baseURL.appending(components: "api", "ciphers", cipher.id))
         request.httpMethod = "PUT"
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -1065,6 +1067,6 @@ extension VaultwardenClient {
         let runner = SafeReencrypt(vault: LiveCipherVault(client: self), keys: keys)
         if !apply { return try await runner.dryRun() }
         let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "")
-        return try await runner.apply(backupURL: backupDirectory.appendingPathComponent("vault-\(stamp).svb"))
+        return try await runner.apply(backupURL: backupDirectory.appending(component: "vault-\(stamp).svb"))
     }
 }

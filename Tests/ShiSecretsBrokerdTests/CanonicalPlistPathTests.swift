@@ -1,25 +1,30 @@
 // CanonicalPlistPathTests: `brokerd start` and `stop` use the ONE plist launchd
 // loads (~/Library/LaunchAgents) and retire the stale ~/.shikki copy.
 
+import CoreKit
 import CoreKitTestSupport
 import Foundation
 import Testing
 import ShiSecrets
+import ShiSecretsKit
 
 @Suite("brokerd canonical plist path")
 struct CanonicalPlistPathTests {
 
+    private let home = URL(filePath: PathVocabulary.filesystemRoot).appending(components: "Users", "x")
+    private let plist = "io.shikki.secrets-brokerd.plist"
+
     @Test("canonical plist is the LaunchAgents one launchd loads")
     func canonical() {
-        #expect(BrokerdLaunchPlan.canonicalPlist(home: "/Users/x")
-            == "/Users/x/Library/LaunchAgents/io.shikki.secrets-brokerd.plist")
+        #expect(BrokerdLaunchPlan.canonicalPlist(home: home.path)
+            == home.appending(components: "Library", "LaunchAgents", plist).path)
     }
 
-    @Test("the stale copy lives under ~/.shikki and is a different path")
+    @Test("the stale copy lives under the shikki home and is a different path")
     func stale() {
-        let home = "/Users/x"
-        #expect(BrokerdLaunchPlan.staleCopy(home: home).hasPrefix("/Users/x/.shikki/LaunchAgents/"))
-        #expect(BrokerdLaunchPlan.staleCopy(home: home) != BrokerdLaunchPlan.canonicalPlist(home: home))
+        #expect(BrokerdLaunchPlan.staleCopy(home: home.path)
+            == SecretsPaths.launchAgents(home: home.path).appending(component: plist).path)
+        #expect(BrokerdLaunchPlan.staleCopy(home: home.path) != BrokerdLaunchPlan.canonicalPlist(home: home.path))
     }
 
     @Test("start and stop target the gui domain, not the deprecated load/unload")
@@ -31,7 +36,7 @@ struct CanonicalPlistPathTests {
     @Test("retiring renames the stale copy, keeps its bytes, and reports the new path")
     func retiresStale() throws {
         let home = try TestScratch.forPackage().makeScratchDir(scope: "canonical-plist")
-        let staleDir = home.appendingPathComponent(".shikki/LaunchAgents")
+        let staleDir = SecretsPaths.launchAgents(home: home.path)
         try FileManager.default.createDirectory(at: staleDir, withIntermediateDirectories: true)
         let stale = BrokerdLaunchPlan.staleCopy(home: home.path)
         try Data("stale".utf8).write(to: URL(fileURLWithPath: stale))

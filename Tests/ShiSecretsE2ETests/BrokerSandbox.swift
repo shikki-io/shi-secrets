@@ -1,3 +1,4 @@
+import CoreKit
 import CoreKitTestSupport
 import Foundation
 import ShellKit
@@ -18,13 +19,13 @@ import ShellKit
 // Subprocesses: ShellKit's DetachedProcess (process group, SIGTERM/SIGKILL
 // escalation) — never a raw Process.
 
-final class BrokerSandbox: @unchecked Sendable {
+final class BrokerSandbox: Sendable {
 
     private static let scratch = TestScratch.forPackage()
 
     /// Scratch directory: the broker's HOME and the custody-file location.
     let directory: URL
-    private var socketPaths: [String] = []
+    private let socketPaths = LockedState<[String]>([])
 
     init(scope: String = "broker-e2e") throws {
         self.directory = try Self.scratch.makeScratchDir(scope: scope)
@@ -32,12 +33,12 @@ final class BrokerSandbox: @unchecked Sendable {
 
     var home: String { directory.path }
 
-    var custodyFile: String { directory.appendingPathComponent("vault.key").path }
+    var custodyFile: String { directory.appending(component: "vault.key").path }
 
     /// A fresh short socket path (see the 104-byte limit above).
     func makeSocketPath() -> String {
         let path = E2ESupport.socketPath()
-        socketPaths.append(path)
+        socketPaths.withLock { $0.append(path) }
         return path
     }
 
@@ -74,7 +75,7 @@ final class BrokerSandbox: @unchecked Sendable {
     }
 
     func cleanUp() {
-        for path in socketPaths { try? FileManager.default.removeItem(atPath: path) }
+        for path in socketPaths.withLock({ $0 }) { try? FileManager.default.removeItem(atPath: path) }
         try? Self.scratch.removeScratchDir(directory)
     }
 }

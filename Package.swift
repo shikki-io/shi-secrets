@@ -41,6 +41,7 @@ let package = Package(
         .target(
             name: "ShiSecretsKit",
             dependencies: [
+                .product(name: "CoreKit", package: "CoreKit"),
                 .product(name: "Crypto", package: "swift-crypto"),
                 .product(name: "ShellKit", package: "ShellKit"),
             ],

@@ -36,7 +36,7 @@ public actor ProductionBrokerClient: BrokerClient {
     ///   code change and no operator action.
     public init(
         socket: SocketConnection = SocketConnection(),
-        agentToken: String? = ProcessInfo.processInfo.environment["SHIKKI_AGENT_TOKEN"]
+        agentToken: String? = SecretsEnvKey.value(.agentToken)
     ) {
         self.socket = socket
         self.agentToken = agentToken
