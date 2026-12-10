@@ -119,6 +119,18 @@ struct BrokerMain {
                 prodVaultClient = nil
                 resolvedSocketPath = drySocket
                 log("shikki-secrets-brokerd: --dry-run E2E mode ACTIVE — socket=\(drySocket)")
+                if let email = SecretsEnvKey.value(.e2eStoredMasterEmail),
+                   let password = SecretsEnvKey.value(.e2eStoredMasterPassword) {
+                    let unlocker = VaultAutoUnlocker(
+                        store: InMemoryMasterPasswordStore(
+                            entry: MasterPasswordEntry(email: email, password: password),
+                            gate: AutoApprovingGate()
+                        ),
+                        bw: bw
+                    )
+                    autoUnlocker = unlocker
+                    log("shikki-secrets-brokerd: \(await unlocker.unlockIfLocked().logLine)")
+                }
             } catch {
                 log("shikki-secrets-brokerd: dry-run refused — \(error)")
                 throw error

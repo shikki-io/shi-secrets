@@ -7,6 +7,8 @@ public enum SecretsEnvKey: String, EnvironmentKey {
     case agentToken = "SHIKKI_AGENT_TOKEN"
     case e2eAgentsFile = "SHIKKI_E2E_AGENTS_FILE"
     case e2eRotationTickSeconds = "SHIKKI_E2E_ROTATION_TICK_SECONDS"
+    case e2eStoredMasterEmail = "SHIKKI_E2E_STORED_MASTER_EMAIL"
+    case e2eStoredMasterPassword = "SHIKKI_E2E_STORED_MASTER_PASSWORD"
 
     /// The value in the process environment, nil when unset or empty.
     public static func value(_ key: SecretsEnvKey) -> String? { TypedEnvironment.current()[key] }
@@ -37,6 +39,10 @@ public enum SecretsPaths {
 
     public static func vaultBackups(home: String = BrokerHome.path()) -> URL {
         shikki(home: home).appending(components: "backups", "secrets")
+    }
+
+    public static func installedBinary(_ name: String, home: String) -> URL {
+        shikki(home: home).appending(components: "bin", name)
     }
 
     public static func launchAgents(home: String) -> URL {

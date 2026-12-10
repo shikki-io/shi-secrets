@@ -43,9 +43,9 @@ public struct SecretsBrokerdCommand {
         "\(NSHomeDirectory())/.shikki/bin/shikki-secrets-brokerd"
     }
 
-    private var plistPath: String { BrokerdLaunchPlan.canonicalPlist(home: NSHomeDirectory()) }
+    private var activeLabel: String { BrokerdLaunchPlan.activeLabel(home: NSHomeDirectory()) }
 
-    private static let plistLabel = "io.shikki.secrets-brokerd"
+    private var plistPath: String { BrokerdLaunchPlan.canonicalPlist(home: NSHomeDirectory(), label: activeLabel) }
 
     // MARK: - run()
 
@@ -97,7 +97,7 @@ public struct SecretsBrokerdCommand {
         var result = shell("launchctl", "bootstrap", BrokerdLaunchPlan.domain(uid: getuid()), plistPath)
         if result != 0 {
             // Already bootstrapped: start the loaded job instead.
-            result = shell("launchctl", "kickstart", BrokerdLaunchPlan.target(uid: getuid()))
+            result = shell("launchctl", "kickstart", BrokerdLaunchPlan.target(uid: getuid(), label: activeLabel))
         }
         if result == 0 {
             print("shikki-secrets-brokerd started (launchd plist bootstrapped).")
@@ -114,7 +114,7 @@ public struct SecretsBrokerdCommand {
             fputs("ERROR: launchd plist not found at \(plistPath). Nothing to stop.\n", stderr)
             return 1
         }
-        let result = shell("launchctl", "bootout", BrokerdLaunchPlan.target(uid: getuid()))
+        let result = shell("launchctl", "bootout", BrokerdLaunchPlan.target(uid: getuid(), label: activeLabel))
         if result == 0 {
             print("shikki-secrets-brokerd stopped (operator stop; the daemon logs this launchctl as the sender).")
         } else {
@@ -126,7 +126,7 @@ public struct SecretsBrokerdCommand {
     // MARK: - status
 
     private func runStatus() -> Int32 {
-        let result = shell("launchctl", "list", Self.plistLabel)
+        let result = shell("launchctl", "list", activeLabel)
         // launchctl list exits 0 if job is loaded (running or stopped),
         // non-zero if not known to launchd.
         if result != 0 {
@@ -176,8 +176,15 @@ public enum BrokerdLaunchPlan {
 
     /// `~/Library/LaunchAgents/io.shikki.secrets-brokerd.plist`, the only
     /// directory launchd loads user agents from.
-    public static func canonicalPlist(home: String) -> String {
+    public static func canonicalPlist(home: String, label: String = BrokerdLaunchPlan.label) -> String {
         URL(filePath: home).appending(components: "Library", "LaunchAgents", "\(label).plist").path
+    }
+
+    /// `io.shikki.hankod` once `hanko cutover` has written its plist, else the legacy label.
+    public static func activeLabel(home: String, fileManager: FileManager = .default) -> String {
+        fileManager.fileExists(atPath: canonicalPlist(home: home, label: HankoCutover.label))
+            ? HankoCutover.label
+            : label
     }
 
     /// `~/.shikki/LaunchAgents/io.shikki.secrets-brokerd.plist`, a copy launchd
@@ -188,7 +195,9 @@ public enum BrokerdLaunchPlan {
 
     public static func domain(uid: uid_t) -> String { ["gui", String(uid)].joined(separator: PathVocabulary.wireSeparator) }
 
-    public static func target(uid: uid_t) -> String { [domain(uid: uid), label].joined(separator: PathVocabulary.wireSeparator) }
+    public static func target(uid: uid_t, label: String = BrokerdLaunchPlan.label) -> String {
+        [domain(uid: uid), label].joined(separator: PathVocabulary.wireSeparator)
+    }
 
     /// Renames the stale copy to `.RETIRED-<yyyyMMdd>` when it exists. Returns
     /// the new path, or nil when there was nothing to retire.

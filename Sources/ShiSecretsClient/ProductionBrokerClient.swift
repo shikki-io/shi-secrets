@@ -31,7 +31,7 @@ public actor ProductionBrokerClient: BrokerClient {
     public let socket: SocketConnection
     private let agentToken: String?
 
-    /// - Parameter agentToken: sent with every `secret.*` and `audit.recent`
+    /// - Parameter agentToken: sent with every `secret.*`, `agent.*` and `audit.recent`
     ///   request. Defaults to `$SHIKKI_AGENT_TOKEN`, so an agent process needs no
     ///   code change and no operator action.
     public init(
@@ -62,6 +62,16 @@ public actor ProductionBrokerClient: BrokerClient {
             if case let .string(text)? = r["reason"] { reason = text }
             return AuditEntry(secretName: name, allow: allow, reason: reason)
         }
+    }
+
+    /// Revokes an agent identity (owner only). False when no live identity has that name.
+    @discardableResult
+    public func revokeAgent(name: String) async throws -> Bool {
+        let result = try await call(method: "agent.revoke", params: .object(["name": .string(name)]))
+        guard case let .object(object) = result, case let .bool(revoked)? = object["revoked"] else {
+            throw BrokerClientError.wireDecodeFailed("agent.revoke expected {revoked}")
+        }
+        return revoked
     }
 
     /// Read-only vault counts (vault.audit).
@@ -241,7 +251,7 @@ public actor ProductionBrokerClient: BrokerClient {
     private func call(method: String, params: JSONValue) async throws -> JSONValue {
         let id = UUID().uuidString
         var params = params
-        if let agentToken, !agentToken.isEmpty, method.hasPrefix("secret.") || method == "audit.recent",
+        if let agentToken, !agentToken.isEmpty, method.hasPrefix("secret.") || method.hasPrefix("agent.") || method == "audit.recent",
            case var .object(object) = params {
             object["agent_token"] = .string(agentToken)
             params = .object(object)

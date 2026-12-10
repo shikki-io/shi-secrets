@@ -84,6 +84,8 @@ let package = Package(
                 "ShiSecretsKit",
                 "ShiSecretsClient",
                 .product(name: "ShikkiPluginAPI", package: "shikki-plugin-api"),
+                .product(name: "CoreKit", package: "CoreKit"),
+                .product(name: "ShellKit", package: "ShellKit"),
             ]
         ),
         // MARK: - shi-hanko shell: CLI, MCP server, daemon name
@@ -177,6 +179,8 @@ let package = Package(
         .testTarget(
             name: "ShiSecretsE2ETests",
             dependencies: [
+                "HankoDaemonExec",
+                "ShiSecrets",
                 "ShiSecretsBrokerd",
                 "ShiSecretsCLI",
                 "ShiSecretsClient",
