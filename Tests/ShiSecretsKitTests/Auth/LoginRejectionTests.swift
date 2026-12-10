@@ -5,25 +5,37 @@ import Testing
 @Suite("A refused login says what the server said")
 struct LoginRejectionTests {
 
-    private func reason(_ body: String, redacting: [String] = []) -> String {
-        LoginRejection.reason(body: Data(body.utf8), status: 400, server: "https://vault.example", redacting: redacting)
+    private struct Body: Encodable {
+        struct Model: Encodable { let message: String }
+        var errorModel: Model?
+        var message: String?
+        var error: String?
+        var error_description: String?
+    }
+
+    private func reason(_ body: Body, redacting: [String] = []) throws -> String {
+        reason(raw: try JSONEncoder.secrets.encode(body), redacting: redacting)
+    }
+
+    private func reason(raw: Data, redacting: [String] = []) -> String {
+        LoginRejection.reason(body: raw, status: 400, server: "https://vault.example", redacting: redacting)
     }
 
     @Test("Vaultwarden's errorModel message is used when error_description is empty")
-    func vaultwardenShape() {
-        let text = reason(#"{"errorModel":{"message":"This user has been disabled"},"error":"","error_description":""}"#)
+    func vaultwardenShape() throws {
+        let text = try reason(Body(errorModel: .init(message: "This user has been disabled"), error: "", error_description: ""))
         #expect(text == "the server says \"This user has been disabled\" (HTTP 400)")
     }
 
     @Test("error_description is used when there is no error model")
-    func bitwardenShape() {
-        #expect(reason(#"{"error":"invalid_grant","error_description":"new device verification required"}"#)
+    func bitwardenShape() throws {
+        #expect(try reason(Body(error: "invalid_grant", error_description: "new device verification required"))
             .contains("new device verification required"))
     }
 
     @Test("a secret echoed by the server and control characters never reach the terminal")
-    func redacted() {
-        let text = reason(#"{"message":"bad hunter2-secret \u001b[2J"}"#, redacting: ["hunter2-secret"])
+    func redacted() throws {
+        let text = try reason(Body(message: "bad hunter2-secret \u{1B}[2J"), redacting: ["hunter2-secret"])
         #expect(text.contains("bad [redacted]"))
         #expect(!text.contains("hunter2-secret"))
         #expect(!text.contains("\u{1B}"))
@@ -31,6 +43,6 @@ struct LoginRejectionTests {
 
     @Test("a body that is not JSON is not echoed")
     func notJSON() {
-        #expect(reason("<html>proxy error</html>") == "the server refused the login without giving a reason (HTTP 400)")
+        #expect(reason(raw: Data("<html>proxy error</html>".utf8)) == "the server refused the login without giving a reason (HTTP 400)")
     }
 }

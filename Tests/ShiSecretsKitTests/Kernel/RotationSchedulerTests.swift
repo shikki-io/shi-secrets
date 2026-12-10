@@ -3,12 +3,11 @@ import Foundation
 import Testing
 @testable import ShiSecretsKit
 
-// RotationSchedulerTests: rotation is proven by a clock, not assumed (R5).
-//
-// A ManualKernelClock stands in for time, so one "interval" costs no waiting.
-// The vendor driver is a counting stub: the proof is that a clock tick reaches
-// the driver, writes a history row, and survives a restart.
-
+/// RotationSchedulerTests: rotation is proven by a clock, not assumed (R5).
+///
+/// A ManualKernelClock stands in for time, so one "interval" costs no waiting.
+/// The vendor driver is a counting stub: the proof is that a clock tick reaches
+/// the driver, writes a history row, and survives a restart.
 private struct CountingDriver: SecretRotationDriver {
     let vendor: String
     let counter = Counter()

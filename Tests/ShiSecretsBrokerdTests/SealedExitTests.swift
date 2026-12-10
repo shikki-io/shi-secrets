@@ -1,7 +1,4 @@
-// SealedExitTests: a sealed daemon (missing or malformed Keychain credentials)
-// waits and retries instead of exiting, so launchd KeepAlive=true never spins.
 //
-// Tests never touch the real Keychain: every input is a synthetic BootstrapError.
 
 import CoreKit
 import CoreKitTestSupport
@@ -10,6 +7,9 @@ import Testing
 @testable import ShiSecretsBrokerd
 import ShiSecretsKit
 
+/// SealedExitTests: a sealed daemon (missing or malformed Keychain credentials)
+/// waits and retries instead of exiting, so launchd KeepAlive=true never spins.
+/// Tests never touch the real Keychain: every input is a synthetic BootstrapError.
 private actor CallLog {
     private(set) var lines: [String] = []
     private(set) var sleeps: [TimeInterval] = []

@@ -1,11 +1,10 @@
-// ScreenLockLocksVaultTests: a screen lock drops the vault key within 2 s (R2),
-// and a screen unlock brings it back from the Keychain master password.
-
 import Foundation
 import Testing
 @testable import ShiSecretsBrokerd
 import ShiSecretsKit
 
+/// ScreenLockLocksVaultTests: a screen lock drops the vault key within 2 s (R2),
+/// and a screen unlock brings it back from the Keychain master password.
 @Suite("Screen lock locks the vault")
 struct ScreenLockLocksVaultTests {
 

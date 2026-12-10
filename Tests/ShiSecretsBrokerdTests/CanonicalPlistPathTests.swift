@@ -1,6 +1,3 @@
-// CanonicalPlistPathTests: `brokerd start` and `stop` use the ONE plist launchd
-// loads (~/Library/LaunchAgents) and retire the stale ~/.shikki copy.
-
 import CoreKit
 import CoreKitTestSupport
 import Foundation
@@ -8,6 +5,8 @@ import Testing
 import ShiSecrets
 import ShiSecretsKit
 
+/// CanonicalPlistPathTests: `brokerd start` and `stop` use the ONE plist launchd
+/// loads (~/Library/LaunchAgents) and retire the stale ~/.shikki copy.
 @Suite("brokerd canonical plist path")
 struct CanonicalPlistPathTests {
 

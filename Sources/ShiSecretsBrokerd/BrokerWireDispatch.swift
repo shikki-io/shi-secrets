@@ -61,7 +61,8 @@ public actor BrokerWireDispatcher {
             case .allow(let name):
                 agent = name
             case .deny(let reason, let detail):
-                _ = try? await daemon.audit.append(.init(
+                do {
+                    _ = try await daemon.audit.append(.init(
                     ts: Date(),
                     tokenJti: "rbac-\(request.method)-denied",
                     callerUid: Int32(bitPattern: peerUid),
@@ -71,7 +72,10 @@ public actor BrokerWireDispatcher {
                     allow: .deny,
                     reason: reason,
                     llmTouched: false
-                ))
+                    ))
+                } catch {
+                    BrokerWarning.emit("a refused request was not written to the audit log: \(error)")
+                }
                 return WireResponse(id: request.id, error: WireError(
                     code: WireErrorCode.denied,
                     message: "Denied: \(detail)"
@@ -118,16 +122,12 @@ public actor BrokerWireDispatcher {
         case "vault.status":
             return await dispatchVaultStatus(request, peerUid: peerUid)
 
-        // vault.lock drops key from memory + custody (BR-06).
         case "vault.lock":
             return await dispatchVaultLock(request, peerUid: peerUid)
 
-        // vault.reencrypt lists plaintext entries, returns count (BR-10).
         case "vault.reencrypt":
             return await dispatchVaultReencrypt(request, peerUid: peerUid)
 
-        // test-only simulation verbs (dev/dry-run mode).
-        // These are NEVER accessible in production (denied when simulationLockSource is nil).
         case "vault.simulate.device_lock":
             return await dispatchSimulateDeviceLock(request, peerUid: peerUid)
 
@@ -210,7 +210,14 @@ public actor BrokerWireDispatcher {
 
         // Build the WrappedRequest with the original JSON payload so audit
         // rows preserve the raw caller bytes.
-        let payload = (try? JSONEncoder().encode(request)) ?? Data()
+        let payload: Data
+        do {
+            payload = try JSONEncoder.secrets.encode(request)
+        } catch {
+            return WireResponse(id: request.id, error: WireError(
+                code: WireErrorCode.internalError, message: "the request could not be recorded for audit: \(error)"
+            ))
+        }
         let wrapped = await bridge.wrapUnixRequest(payload: payload, peerUid: peerUid)
 
         let response = await daemon.handleRequest(brokerRequest, wrapped: wrapped)
@@ -335,8 +342,15 @@ public actor BrokerWireDispatcher {
                 code: WireErrorCode.denied, message: "Denied: presence check failed (\(error))"
             ))
         }
-        let revoked = await rbac.registry.revoke(name: name)
-        return WireResponse(id: request.id, result: .object(["revoked": .bool(revoked)]))
+        do {
+            let revoked = try await rbac.registry.revoke(name: name)
+            return WireResponse(id: request.id, result: .object(["revoked": .bool(revoked)]))
+        } catch {
+            return WireResponse(id: request.id, error: WireError(
+                code: WireErrorCode.internalError,
+                message: "agent '\(name)' is revoked until the broker restarts, but the revocation was NOT saved: \(error)"
+            ))
+        }
     }
 
     // MARK: - audit.recent / vault.audit
@@ -362,8 +376,8 @@ public actor BrokerWireDispatcher {
     private func dispatchVaultAudit(_ request: WireRequest, peerUid: UInt32) async -> WireResponse {
         if let denied = await requireOwner(request, peerUid: peerUid) { return denied }
         do {
-            let data = try JSONEncoder().encode(try await daemon.bwClient.vaultAudit())
-            return WireResponse(id: request.id, result: try JSONDecoder().decode(JSONValue.self, from: data))
+            let data = try JSONEncoder.secrets.encode(try await daemon.bwClient.vaultAudit())
+            return WireResponse(id: request.id, result: try JSONDecoder.secrets.decode(JSONValue.self, from: data))
         } catch {
             return WireResponse(id: request.id, error: WireError(
                 code: WireErrorCode.internalError, message: "vault.audit failed: \(error)"
@@ -498,8 +512,7 @@ public actor BrokerWireDispatcher {
             //   rotationDue  = +7 days (warm tier baseline)
             let now = Date()
             let sevenDaysFromNow = now.addingTimeInterval(7 * 24 * 3600)
-            let encoder = JSONEncoder()
-            encoder.dateEncodingStrategy = .iso8601
+            let encoder = JSONEncoder.secretsISO8601
             let items: [JSONValue] = try filtered.map { name in
                 let ref = VaultEntryRef(
                     name: name,
@@ -510,7 +523,7 @@ public actor BrokerWireDispatcher {
                     rotationDue: sevenDaysFromNow
                 )
                 let data = try encoder.encode(ref)
-                return try JSONDecoder().decode(JSONValue.self, from: data)
+                return try JSONDecoder.secrets.decode(JSONValue.self, from: data)
             }
             // CRIT-2: audit list access.
             _ = try? await daemon.audit.append(.init(
@@ -728,8 +741,6 @@ public actor BrokerWireDispatcher {
             ))
         }
         src.fireLock()
-        // The lock propagates asynchronously (DeviceLockObserver fires an
-        // unstructured Task). Callers poll vault.status for up to 2 s per BR-03.
         return WireResponse(id: request.id, result: .object(["ok": .bool(true)]))
     }
 
@@ -743,8 +754,6 @@ public actor BrokerWireDispatcher {
             ))
         }
         src.fireUnlock()
-        // The unlock propagates asynchronously (DeviceLockObserver fires an
-        // unstructured Task). Callers poll vault.status for up to 3 s per BR-04.
         return WireResponse(id: request.id, result: .object(["ok": .bool(true)]))
     }
 
@@ -771,7 +780,7 @@ public actor BrokerWireDispatcher {
         return WireResponse(id: request.id, result: .object(result))
     }
 
-    /// Re-encrypt legacy plaintext vault ciphers (BR-10), safely.
+    /// Re-encrypt legacy plaintext vault ciphers, safely.
     ///
     /// `params.mode` is `"dry-run"` (the default: counts only, no write, no backup)
     /// or `"apply"`: encrypted backup, backup verified and restore-tested on a copy,
@@ -783,8 +792,8 @@ public actor BrokerWireDispatcher {
         if case let .object(obj)? = request.params, case let .string(mode)? = obj["mode"] { apply = mode == "apply" }
         do {
             let report = try await daemon.bwClient.safeReencrypt(apply: apply)
-            let data = try JSONEncoder().encode(report)
-            let json = try JSONDecoder().decode(JSONValue.self, from: data)
+            let data = try JSONEncoder.secrets.encode(report)
+            let json = try JSONDecoder.secrets.decode(JSONValue.self, from: data)
             if !report.succeeded {
                 return WireResponse(id: request.id, error: WireError(
                     code: WireErrorCode.internalError,
@@ -810,8 +819,8 @@ public actor BrokerWireDispatcher {
                 DecodingError.Context(codingPath: [], debugDescription: "params required")
             )
         }
-        let data = try JSONEncoder().encode(value)
-        return try JSONDecoder().decode(T.self, from: data)
+        let data = try JSONEncoder.secrets.encode(value)
+        return try JSONDecoder.secrets.decode(T.self, from: data)
     }
 }
 

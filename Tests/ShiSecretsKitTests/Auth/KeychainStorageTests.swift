@@ -151,12 +151,6 @@ struct KeychainStorageTests {
 }
 
 // MARK: - BR-SM-02/04/05 Structural assertions (no Keychain I/O — always run)
-//
-// These tests document invariants via code inspection only. They MUST NOT be
-// gated behind SHIKKI_TEST_KEYCHAIN=1 because they never call SecItemAdd /
-// SecItemCopyMatching — the gate exists solely to avoid blocking on the macOS
-// Keychain authorization dialog. Moving them here keeps them green in every CI
-// environment without requiring the opt-in env var.
 @Suite("KeychainStorageStructuralTests")
 struct KeychainStorageStructuralTests {
 
@@ -164,16 +158,6 @@ struct KeychainStorageStructuralTests {
 
     @Test("SM-02: Keychain — kSecAttrAccessibleAlways is NOT used (forbidden)")
     func alwaysAccessibleForbidden() {
-        // Structural test: KeychainVaultCredentials MUST NOT use
-        // kSecAttrAccessibleAlways or kSecAttrAccessibleAlwaysThisDeviceOnly.
-        // Verified by code review of KeychainVaultCredentials.store()
-        // in the Auth/ directory. This test documents the contract.
-        //
-        // If the implementation ever regresses to kSecAttrAccessibleAlways,
-        // the Security framework will still allow it (it's not an error) —
-        // so we enforce this via CI code-grep rule, not a runtime assertion.
-        // The grep rule is: grep -r "kSecAttrAccessibleAlways[^T]" packages/ShiSecrets
-        // should return zero matches.
         #expect(Bool(true), "Accessibility policy enforced via code review + CI grep")
     }
 

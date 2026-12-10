@@ -1,17 +1,16 @@
-// A vault made outside this code: Python's hashlib/hmac for the derivations and
-// OpenSSL for AES-CBC, at the 600 000 PBKDF2 iterations a real account uses.
-// A fixture produced by the code under test would agree with it even when wrong.
-//
-//   pw     = "correct horse battery staple"
-//   email  = "Fixture@Example.COM "           (salt: stripped, lowercased)
-//   master = pbkdf2_hmac(sha256, pw, salt, 600000, 32)
-//   hash   = b64(pbkdf2_hmac(sha256, master, pw, 1, 32))
-//   userKey = bytes(0..63), wrapped under HKDF-Expand(master, "enc" / "mac")
-
 import Foundation
 @testable import ShiSecretsKit
 import Testing
 
+/// A vault made outside this code: Python's hashlib/hmac for the derivations and
+/// OpenSSL for AES-CBC, at the 600 000 PBKDF2 iterations a real account uses.
+/// A fixture produced by the code under test would agree with it even when wrong.
+///
+///   pw     = "correct horse battery staple"
+///   email  = "Fixture@Example.COM "           (salt: stripped, lowercased)
+///   master = pbkdf2_hmac(sha256, pw, salt, 600000, 32)
+///   hash   = b64(pbkdf2_hmac(sha256, master, pw, 1, 32))
+///   userKey = bytes(0..63), wrapped under HKDF-Expand(master, "enc" / "mac")
 @Suite("Password login against an independently built vault")
 struct PasswordLoginFixtureTests {
 

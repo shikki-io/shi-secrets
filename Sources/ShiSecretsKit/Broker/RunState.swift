@@ -6,8 +6,8 @@ import Foundation
 /// `$HOME` first: on macOS `NSHomeDirectory()` ignores it, so a test broker
 /// launched with a sandbox `HOME` would otherwise write into the real one.
 public enum BrokerHome {
-    public static func path(environment: [String: String] = ProcessInfo.processInfo.environment) -> String {
-        if let home = TypedEnvironment(environment)[SecretsEnvKey.home] { return home }
+    public static func path(environment: TypedEnvironment = .current()) -> String {
+        if let home = environment[SecretsEnvKey.home] { return home }
         return NSHomeDirectory()
     }
 }
@@ -59,15 +59,13 @@ enum RunStateFile {
         try FileManager.default.createDirectory(
             at: url.deletingLastPathComponent(), withIntermediateDirectories: true
         )
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
+        let encoder = JSONEncoder.secretsISO8601
         try encoder.encode(value).write(to: url, options: .atomic)
     }
 
     static func read<T: Decodable>(_ type: T.Type, from url: URL) -> T? {
         guard let data = try? Data(contentsOf: url) else { return nil }
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
+        let decoder = JSONDecoder.secretsISO8601
         return try? decoder.decode(type, from: data)
     }
 }
@@ -147,12 +145,7 @@ public struct SecretsStatusReport: Codable, Equatable, Sendable {
     }
 
     /// Stable JSON for `--json`: sorted keys, snake_case, ISO-8601 dates.
-    public func json() -> String {
-        let encoder = JSONEncoder()
-        encoder.keyEncodingStrategy = .convertToSnakeCase
-        encoder.dateEncodingStrategy = .iso8601
-        encoder.outputFormatting = [.sortedKeys, .prettyPrinted]
-        guard let data = try? encoder.encode(self), let text = String(data: data, encoding: .utf8) else { return "{}" }
-        return text
+    public func json() throws -> String {
+        String(decoding: try JSONEncoder.secretsSnakeCase.encode(self), as: UTF8.self)
     }
 }

@@ -41,7 +41,7 @@ public struct SecretsStatusCommand {
         )
 
         if json {
-            print(report.json())
+            print(try report.json())
         } else {
             for line in report.lines() { print(line) }
             if !socketReachable {

@@ -82,7 +82,7 @@ import Security
 ///   see KeychainVaultCredentials).
 public struct SecItemMasterPasswordStore: MasterPasswordStore {
 
-    public static let service = "io.shikki.vault"
+    public static let service = KeychainVaultCredentials.service
     public static let account = "master-password"
 
     private let gate: any BiometricGate
@@ -109,7 +109,7 @@ public struct SecItemMasterPasswordStore: MasterPasswordStore {
         case errSecSuccess:
             try await gate.authenticate(reason: "Unlock the shikki vault")
             guard let data = result as? Data,
-                  let entry = try? JSONDecoder().decode(MasterPasswordEntry.self, from: data)
+                  let entry = try? JSONDecoder.secrets.decode(MasterPasswordEntry.self, from: data)
             else { throw MasterPasswordStoreError.malformed }
             return entry
         case errSecItemNotFound:
@@ -120,7 +120,7 @@ public struct SecItemMasterPasswordStore: MasterPasswordStore {
     }
 
     public func write(_ entry: MasterPasswordEntry) async throws {
-        let data = try JSONEncoder().encode(entry)
+        let data = try JSONEncoder.secrets.encode(entry)
         SecItemDelete(baseQuery as CFDictionary)
         var query = baseQuery
         query[kSecValueData] = data

@@ -1,29 +1,26 @@
 import Crypto
 import Foundation
 
-// VaultKeyCustody — protocol + stock conformers for vault key persistence.
-//
-// spec: 7c2e9a14 vault-lock-per-platform rev 3, W0.
-//
-// BR-01: master password is never stored; only the derived 64-byte key pair.
-// BR-02: macOS — WhenUnlockedThisDeviceOnly, no backup, no sync (AppleKeychainCustody, W1).
-// BR-05: Linux — systemd-creds + TPM2 (SystemdCredsCustody, W3).
-//
-// Stock conformers in this file:
-//   FileBackedVaultKeyCustody  — file on disk; used by --dry-run + E2E tests.
-//   InMemoryVaultKeyCustody    — pure in-memory; used by unit tests.
-//
-// Also: AppleKeychainCustody (kSecAttrAccessibleWhenUnlockedThisDeviceOnly).
-// Also: SystemdCredsCustody (systemd-creds + TPM2).
-
 // MARK: - Error
 
+/// VaultKeyCustody — protocol + stock conformers for vault key persistence.
+///
+/// master password is never stored; only the derived 64-byte key pair.
+/// macOS — WhenUnlockedThisDeviceOnly, no backup, no sync.
+/// Linux — systemd-creds + TPM2.
+///
+/// Stock conformers in this file:
+///   FileBackedVaultKeyCustody  — file on disk; used by --dry-run + E2E tests.
+///   InMemoryVaultKeyCustody    — pure in-memory; used by unit tests.
+///
+/// Also: AppleKeychainCustody (kSecAttrAccessibleWhenUnlockedThisDeviceOnly).
+/// Also: SystemdCredsCustody (systemd-creds + TPM2).
 public enum VaultKeyCustodyError: Error, Sendable, Equatable, CustomStringConvertible {
     /// Stored bytes could not be decoded into a SymmetricKeyPair.
     case malformedData(expectedBytes: Int, gotBytes: Int)
-    /// Linux: no TPM2 available; refusing plaintext fallback (BR-05).
+    /// Linux: no TPM2 available; refusing plaintext fallback.
     case tpmUnavailable(reason: String)
-    /// macOS: data protection keychain unavailable — staying memory-only (BR-02).
+    /// macOS: data protection keychain unavailable — staying memory-only.
     case dataProtectionUnavailable
 
     public var description: String {
@@ -42,12 +39,12 @@ public enum VaultKeyCustodyError: Error, Sendable, Equatable, CustomStringConver
 
 /// Cross-platform protocol for persisting the derived vault session key.
 ///
-/// BR-01: the master password is NEVER stored. Only the derived 64-byte
+/// the master password is NEVER stored. Only the derived 64-byte
 /// SymmetricKeyPair is persisted. Platform implementations:
 ///   - `FileBackedVaultKeyCustody`  — file on disk (--dry-run + E2E tests)
 ///   - `InMemoryVaultKeyCustody`    — in-process only (unit tests)
-///   - `AppleKeychainCustody`       — WhenUnlockedThisDeviceOnly (W1)
-///   - `SystemdCredsCustody`        — systemd-creds + TPM2 (W3)
+///   - `AppleKeychainCustody`       — WhenUnlockedThisDeviceOnly
+///   - `SystemdCredsCustody`        — systemd-creds + TPM2
 public protocol VaultKeyCustody: Sendable {
     /// Load the persisted key pair. Returns `nil` when no key is stored.
     func load() async throws -> SymmetricKeyPair?
@@ -90,7 +87,7 @@ public func deserializeVaultKeyPair(_ data: Data) throws -> SymmetricKeyPair {
 ///
 /// BR-01 compliance: the file holds raw key bytes, never the master password.
 /// No encryption of the stored bytes — filesystem permissions are the only
-/// boundary here. For production macOS use `AppleKeychainCustody` (W1).
+/// boundary here. For production macOS use `AppleKeychainCustody`.
 public struct FileBackedVaultKeyCustody: VaultKeyCustody, Sendable {
 
     private let fileURL: URL

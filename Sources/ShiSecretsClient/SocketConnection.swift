@@ -46,7 +46,7 @@ public struct SocketConnection: Sendable {
 
         // Read response frame
         let inFrame = try readFrame(fd: fd)
-        let resp = try JSONDecoder().decode(WireResponse.self, from: inFrame)
+        let resp = try JSONDecoder.secrets.decode(WireResponse.self, from: inFrame)
         return resp
     }
 

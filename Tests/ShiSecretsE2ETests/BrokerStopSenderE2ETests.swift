@@ -1,17 +1,16 @@
-// BrokerStopSenderE2ETests: a real broker process names the sender of a stop
-// request in its log (R3). The log used to say only "accept loop exited".
-//
-// Harness: real shikki-secrets-brokerd binary, --dry-run, FakeVaultwardenServer.
-// launchd's restart on a non-requested exit is the plist's KeepAlive=true and is
-// pinned by shikki's LaunchdKeepAliveParsedPlistTests; a test cannot restart a
-// process under launchd.
-//
 // kagami-scope: ShiSecretsE2ETests
 
 import Foundation
 import ShellKit
 import Testing
 
+/// BrokerStopSenderE2ETests: a real broker process names the sender of a stop
+/// request in its log (R3). The log used to say only "accept loop exited".
+///
+/// Harness: real shikki-secrets-brokerd binary, --dry-run, FakeVaultwardenServer.
+/// launchd's restart on a non-requested exit is the plist's KeepAlive=true and is
+/// pinned by shikki's LaunchdKeepAliveParsedPlistTests; a test cannot restart a
+/// process under launchd.
 @Suite("BrokerStopSenderE2ETests", .serialized, .timeLimit(.minutes(4)))
 struct BrokerStopSenderE2ETests {
 

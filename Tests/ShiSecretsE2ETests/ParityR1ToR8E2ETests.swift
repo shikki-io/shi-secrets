@@ -1,10 +1,3 @@
-// ParityR1ToR8E2ETests: the spec's acceptance table, run against a real `hankod`
-// process (--dry-run, fake vault server). The legacy daemon is not retired until
-// this passes.
-//
-// Not proven here, because no test may touch them: the real Touch ID prompt, the
-// real screen-lock notification, and the real Keychain item's attributes.
-//
 // kagami-scope: ShiSecretsE2ETests
 
 import CoreKit
@@ -14,6 +7,12 @@ import ShiSecretsClient
 import ShiSecretsKit
 import Testing
 
+/// ParityR1ToR8E2ETests: the spec's acceptance table, run against a real `hankod`
+/// process (--dry-run, fake vault server). The legacy daemon is not retired until
+/// this passes.
+///
+/// Not proven here, because no test may touch them: the real Touch ID prompt, the
+/// real screen-lock notification, and the real Keychain item's attributes.
 @Suite("Parity R1 to R8 against hankod", .serialized, .timeLimit(.minutes(5)))
 struct ParityR1ToR8E2ETests {
 

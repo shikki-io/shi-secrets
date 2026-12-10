@@ -63,7 +63,7 @@ final class FakeVaultwardenServer: @unchecked Sendable {
     // MARK: Fixture (immutable after init)
 
     let accessToken: String
-    private(set) var protectedKey: String     // serialized EncString valid for fixture credentials
+    private(set) var protectedKey: String
     private let passwordLogin: (email: String, hash: String)
     private var _grantTypes: [String] = []
 
@@ -271,7 +271,6 @@ final class FakeVaultwardenServer: @unchecked Sendable {
             try capturedSelf.handleDeleteCipher(id: req.parameters.require("id"))
         }
 
-        // PUT /api/ciphers/:id — used by VaultwardenClient.reEncryptLegacyPlaintext (BR-10)
         ciphers.put(":id") { req async throws -> Response in
             try await capturedSelf.handlePutCipher(req, id: req.parameters.require("id"))
         }
@@ -392,7 +391,7 @@ final class FakeVaultwardenServer: @unchecked Sendable {
 
     /// Seed a plaintext cipher directly into the server's state — bypasses the normal
     /// create path (which always receives encrypted content from the client).
-    /// Used in T-07 to simulate legacy pre-encryption entries (BR-10).
+    /// Used in T-07 to simulate legacy pre-encryption entries.
     func seedPlaintextCipher(name: String, notes: String) -> String {
         let id = UUID().uuidString
         stateLock.withLock {
@@ -419,7 +418,6 @@ final class FakeVaultwardenServer: @unchecked Sendable {
                 status: .badRequest
             )
         }
-        // Update in place if the cipher exists, else 404.
         let updated = stateLock.withLock { () -> Bool in
             guard _ciphers[id] != nil else { return false }
             _ciphers[id] = CipherRow(id: id, encName: body.name, encNotes: body.notes)

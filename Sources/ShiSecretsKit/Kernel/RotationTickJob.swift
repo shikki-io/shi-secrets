@@ -3,10 +3,10 @@ import Foundation
 // RotationTickJob — one per tier × QoS-track (Task 37 — BR-C-0X).
 //
 // The kernel fires each track at its declared interval; the job thin-wraps
-// `engine.tick(track:)` and, for each due secret name, calls
-// `engine.rotateScheduled`, which resolves the vendor driver, calls it, and
-// applies `applyRotation` / `handleFailure` from its outcome.
 
+/// `engine.tick(track:)` and, for each due secret name, calls
+/// `engine.rotateScheduled`, which resolves the vendor driver, calls it, and
+/// applies `applyRotation` / `handleFailure` from its outcome.
 public struct RotationTickJob: ShikkiKernelJob {
 
     public let track: QoSTrackTier

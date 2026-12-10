@@ -5,21 +5,13 @@
 // product doesn't exist inside the plugin's standalone SPM package.
 //
 // CORRECT behavior (production):
-//   start  — check ~/.shikki/bin/shikki-secrets-brokerd; if present, bootstrap the
-//             launchd plist via `launchctl bootstrap gui/<uid> <plist>`. NEVER call swift build.
 //             If the binary is missing, surface "binary missing — reinstall via
 //             `shi pickup shi-secrets`" and exit 1.
-//   stop   — `launchctl bootout gui/<uid>/io.shikki.secrets-brokerd`
 //   status — `launchctl list io.shikki.secrets-brokerd`
 //
 // Canonical label: io.shikki.secrets-brokerd (product domain, operator mandate 2026-06-24).
 // Supersedes: eu.fj-studios.shikki.secrets-brokerd (deprecated org-namespace label).
 //
-// The ONE canonical plist is the one launchd actually loads and the shikki
-// installer renders (LaunchAgentManager.plistURL):
-//   ~/Library/LaunchAgents/io.shikki.secrets-brokerd.plist   (macOS)
-// A copy under ~/.shikki/LaunchAgents/ is stale and is retired on start: it
-// carried the old KeepAlive and reverted the live fix whenever it was loaded.
 //   ~/.config/systemd/user/shikki-secrets-brokerd.service    (Linux)
 //
 // NEVER call `swift build` — that is a dev-pipeline concern. The pre-built
@@ -29,6 +21,14 @@ import ShiSecretsKit
 import CoreKit
 import Foundation
 
+///   start  — check ~/.shikki/bin/shikki-secrets-brokerd; if present, bootstrap the
+///             launchd plist via `launchctl bootstrap gui/<uid> <plist>`. NEVER call swift build.
+///   stop   — `launchctl bootout gui/<uid>/io.shikki.secrets-brokerd`
+/// The ONE canonical plist is the one launchd actually loads and the shikki
+/// installer renders (LaunchAgentManager.plistURL):
+///   ~/Library/LaunchAgents/io.shikki.secrets-brokerd.plist   (macOS)
+/// A copy under ~/.shikki/LaunchAgents/ is stale and is retired on start: it
+/// carried the old KeepAlive and reverted the live fix whenever it was loaded.
 public struct SecretsBrokerdCommand {
 
     public let action: String
@@ -96,7 +96,6 @@ public struct SecretsBrokerdCommand {
         }
         var result = shell("launchctl", "bootstrap", BrokerdLaunchPlan.domain(uid: getuid()), plistPath)
         if result != 0 {
-            // Already bootstrapped: start the loaded job instead.
             result = shell("launchctl", "kickstart", BrokerdLaunchPlan.target(uid: getuid(), label: activeLabel))
         }
         if result == 0 {

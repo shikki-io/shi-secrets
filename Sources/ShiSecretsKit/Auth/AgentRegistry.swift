@@ -86,17 +86,14 @@ public actor AgentRegistry {
     public init(url: URL?, clock: @escaping @Sendable () -> Date = { Date() }) {
         self.url = url
         self.clock = clock
-        if let url, let data = try? Data(contentsOf: url) {
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .iso8601
-            do {
-                identities = try decoder.decode([AgentIdentity].self, from: data)
-            } catch {
-                let aside = url.appendingPathExtension("unreadable")
-                try? FileManager.default.moveItem(at: url, to: aside)
-                FileHandle.standardError.write(Data(
-                    "agent registry unreadable, every agent token is refused; file kept as \(aside.lastPathComponent): \(error)\n".utf8
-                ))
+        guard let url, FileManager.default.fileExists(atPath: url.path) else { return }
+        do {
+            identities = try JSONDecoder.secretsISO8601.decode([AgentIdentity].self, from: Data(contentsOf: url))
+        } catch {
+            let aside = url.appendingPathExtension("unreadable")
+            BrokerWarning.emit("agent registry unreadable, every agent token is refused; moving it to \(aside.lastPathComponent): \(error)")
+            BrokerWarning.ifFails("could not move the unreadable agent registry aside") {
+                try FileManager.default.moveItem(at: url, to: aside)
             }
         }
     }
@@ -133,20 +130,26 @@ public actor AgentRegistry {
             tokenHash: Self.hash(token)
         )
         identities.append(identity)
-        persist()
+        do {
+            try persist()
+        } catch {
+            identities.removeLast()
+            throw error
+        }
         return (identity, token)
     }
 
     /// Revokes every active identity with this name. Returns whether one existed.
+    /// Throws when the revocation could not be saved: it holds until restart only.
     @discardableResult
-    public func revoke(name: String) -> Bool {
+    public func revoke(name: String) throws -> Bool {
         let now = clock()
         var found = false
         for index in identities.indices where identities[index].name == name && identities[index].revokedAt == nil {
             identities[index].revokedAt = now
             found = true
         }
-        if found { persist() }
+        if found { try persist() }
         return found
     }
 
@@ -206,15 +209,10 @@ public actor AgentRegistry {
         SHA256.hash(data: Data(token.utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
-    private func persist() {
+    private func persist() throws {
         guard let url else { return }
-        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        encoder.outputFormatting = [.sortedKeys, .prettyPrinted]
-        if let data = try? encoder.encode(identities) {
-            try? data.write(to: url, options: .atomic)
-            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
-        }
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try JSONEncoder.secretsISO8601Pretty.encode(identities).write(to: url, options: .atomic)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
     }
 }

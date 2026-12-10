@@ -44,7 +44,6 @@ public struct SystemKeychainStore: KeychainStore {
         query[kSecMatchLimit] = kSecMatchLimitOne
         var result: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &result)
-        // Not found, or the entitlement was revoked after the probe: degrade to nil.
         if status == errSecItemNotFound || status == errSecMissingEntitlement { return nil }
         guard status == errSecSuccess, let data = result as? Data else {
             throw VaultKeyCustodyError.malformedData(expectedBytes: 64, gotBytes: 0)
@@ -63,7 +62,6 @@ public struct SystemKeychainStore: KeychainStore {
         addQuery[kSecValueData]      = data
         addQuery[kSecAttrAccessible] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         let status = SecItemAdd(addQuery as CFDictionary, nil)
-        // errSecMissingEntitlement after the probe: silently degrade.
         if status == errSecSuccess || status == errSecMissingEntitlement { return }
         throw VaultKeyCustodyError.dataProtectionUnavailable
     }

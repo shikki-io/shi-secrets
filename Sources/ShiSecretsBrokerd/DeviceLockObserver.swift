@@ -2,28 +2,6 @@ import CoreKit
 import Foundation
 import ShiSecretsKit
 
-// DeviceLockObserver — macOS screen-lock/unlock → vault lock/restore.
-//
-// spec: 7c2e9a14 vault-lock-per-platform rev 3, W2.
-//
-// BR-03: screen lock drops the vault key within 2 seconds.
-// BR-04: screen unlock restores the key from custody (if available).
-//
-// Architecture:
-//   DeviceLockSignalSource — protocol for the lock/unlock event source.
-//   SystemDeviceLockSignalSource — real macOS impl (NSWorkspace + distributed notif).
-//   ManualDeviceLockSignalSource — injectable test seam (no OS calls).
-//   DeviceLockObserver — wires a signal source to the BWClient.
-//
-// Wire protocol in --dry-run mode:
-//   vault.simulate.device_lock   — fires a simulated screen-lock event.
-//   vault.simulate.device_unlock — fires a simulated screen-unlock event.
-//   (Both require dev-mode and owner UID. Never wired in production.)
-//
-// Real-device proof (AC-W2-2): lock the Mac screen, verify `shi secrets vault status`
-// shows "locked". Unlock and re-run; status shows "unlocked" (restored from custody).
-// This proof is operator-recorded in the PR; no automated test touches the real screen.
-
 // MARK: - DeviceLockSignalSource
 
 /// Protocol for the event source that notifies the observer of screen-lock changes.
@@ -129,7 +107,6 @@ public final class SystemDeviceLockSignalSource: DeviceLockSignalSource {
             object: nil, queue: nil
         ) { [callbacks] _ in callbacks.withLock { $0.unlock }?() })
 
-        // Display sleep also effectively locks the vault (BR-03).
         let nc = NSWorkspace.shared.notificationCenter
         tokens.append(nc.addObserver(
             forName: NSWorkspace.screensDidSleepNotification,
@@ -172,7 +149,7 @@ public final class SystemDeviceLockSignalSource: DeviceLockSignalSource {
 ///
 /// On lock:   calls bwClient.lock() — drops vault key from memory + custody.
 /// On unlock: calls vaultwardenClient.restoreFromCustody() if a custody store
-///            is available — restores the key without a master-password prompt (BR-04).
+///            is available — restores the key without a master-password prompt.
 ///
 /// The observer is started during broker bootstrap (after unseal) and stopped
 /// on broker shutdown. In --dry-run (E2E) mode, a ManualDeviceLockSignalSource
@@ -219,23 +196,23 @@ public actor DeviceLockObserver {
 
     // MARK: - Event handlers
 
-    /// Screen locked — drop the vault key from memory ONLY (BR-03).
+    /// Screen locked — drop the vault key from memory ONLY.
     /// The custody store is preserved so device-unlock can restore the key
-    /// without a master-password prompt (BR-04).
+    /// without a master-password prompt.
     private func handleLock() async {
-        try? await bwClient.lockMemoryOnly()
+        do {
+            try await bwClient.lockMemoryOnly()
+        } catch {
+            BrokerWarning.emit("the screen locked but the vault key was NOT dropped: \(error)")
+        }
     }
 
-    /// Screen unlocked — try to restore the key from custody (BR-04).
+    /// Screen unlocked — try to restore the key from custody.
     ///
     /// On macOS: AppleKeychainCustody makes the key inaccessible while the
     /// screen is locked, so restoreFromCustody() will succeed once unlocked.
     /// No-op if the vault was not persisted or the custody load fails.
     private func handleUnlock() async {
-        // The restore path is wired through ProductionBWClient.restorePersistedKey().
-        // We reach it by casting to the concrete type (available in production)
-        // or through an extension point that BWClient doesn't need to expose
-        // (keeping the lock surface minimal per BR-06).
         if let prod = bwClient as? ProductionBWClient {
             await prod.restorePersistedKey()
         }

@@ -1,35 +1,32 @@
 import Crypto
 import Foundation
 
-// AppleKeychainCustody — macOS/iOS VaultKeyCustody implementation.
-//
-// spec: 7c2e9a14 vault-lock-per-platform rev 3, W1.
-//
-// BR-02: uses kSecAttrAccessibleWhenUnlockedThisDeviceOnly +
-//         kSecUseDataProtectionKeychain so the vault key is only accessible
-//         when the screen is unlocked and never leaves the device.
-//
-// ENTITLEMENT REQUIREMENT (data-protection Keychain):
-//   A binary carrying `keychain-access-groups` enables persistent custody.
-//   Without it, checkAvailability() receives errSecMissingEntitlement from
-//   kSecUseDataProtectionKeychain and the custody silently degrades:
-//     - load()  → nil (no persisted key; vault starts locked)
-//     - store() → no-op (key stays memory-only after unlock)
-//     - custodyDescription → "memory only — <reason>"
-//   vault.status shows the backend as "memory only — …" when unlocked.
-//   Re-entry of the master password is required after each daemon restart.
-//   This is the team-sign phase behaviour; the .app follow-up restores
-//   persistence by registering keychain-access-groups in the Portal.
-//
-// Non-Apple platforms: always throw tpmUnavailable("Apple Keychain not available").
-
 // MARK: - Apple platform implementation
 
 #if canImport(Security) && (os(macOS) || os(iOS) || os(tvOS) || os(watchOS))
 
+/// AppleKeychainCustody — macOS/iOS VaultKeyCustody implementation.
+///
+/// uses kSecAttrAccessibleWhenUnlockedThisDeviceOnly +
+///         kSecUseDataProtectionKeychain so the vault key is only accessible
+///         when the screen is unlocked and never leaves the device.
+///
+/// ENTITLEMENT REQUIREMENT (data-protection Keychain):
+///   A binary carrying `keychain-access-groups` enables persistent custody.
+///   Without it, checkAvailability() receives errSecMissingEntitlement from
+///   kSecUseDataProtectionKeychain and the custody silently degrades:
+///     - load()  → nil (no persisted key; vault starts locked)
+///     - store() → no-op (key stays memory-only after unlock)
+///     - custodyDescription → "memory only — <reason>"
+///   vault.status shows the backend as "memory only — …" when unlocked.
+///   Re-entry of the master password is required after each daemon restart.
+///   This is the team-sign phase behaviour; the .app follow-up restores
+///   persistence by registering keychain-access-groups in the Portal.
+///
+/// Non-Apple platforms: always throw tpmUnavailable("Apple Keychain not available").
 public struct AppleKeychainCustody: VaultKeyCustody, Sendable {
 
-    // Keychain identity (service + account uniquely identify the item).
+    /// Keychain identity (service + account uniquely identify the item).
     private let service: String
     private let account: String
     /// Optional keychain-access-group (used once the entitlement is registered).
@@ -79,7 +76,7 @@ public struct AppleKeychainCustody: VaultKeyCustody, Sendable {
     ///
     /// No-op when the binary lacks keychain-access-groups (memory-only mode).
     public func store(_ keys: SymmetricKeyPair) async throws {
-        if memoryOnlyReason != nil { return }   // memory-only: no-op
+        if memoryOnlyReason != nil { return }
         try keychain.write(
             serializeVaultKeyPair(keys), service: service, account: account, accessGroup: accessGroup
         )

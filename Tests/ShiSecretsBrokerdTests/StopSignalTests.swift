@@ -1,9 +1,8 @@
-// StopSignalTests: every stop request names its signal and its sender.
-
 import Foundation
 import Testing
 @testable import ShiSecretsBrokerd
 
+/// StopSignalTests: every stop request names its signal and its sender.
 @Suite("StopSignal: the stop log names the sender")
 struct StopSignalTests {
 

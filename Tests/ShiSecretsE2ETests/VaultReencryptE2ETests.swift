@@ -1,16 +1,3 @@
-// VaultReencryptE2ETests — process-level E2E for vault status reason and reencrypt count.
-//
-// spec: 7c2e9a14 vault-lock-per-platform rev 3, W4.
-// Harness: real shi-secrets-brokerd binary, FakeVaultwardenServer,
-//          --dry-run, file-backed custody (SHIKKI_E2E_CUSTODY_FILE).
-//
-// Tests:
-//   T-04: corruptedCustodyReportsReasonInStatus — BR-08
-//   T-07: reencryptReturnsEntryCount            — BR-10
-//
-// No real Keychain; no real broker; no vw.obyw.one.
-// KAGAMI SCOPE: ShiSecretsE2ETests
-
 import Foundation
 import ShiSecretsClient
 import ShiSecretsKit
@@ -18,6 +5,17 @@ import Testing
 
 // kagami-scope: ShiSecretsE2ETests
 
+/// VaultReencryptE2ETests — process-level E2E for vault status reason and reencrypt count.
+///
+/// Harness: real shi-secrets-brokerd binary, FakeVaultwardenServer,
+///          --dry-run, file-backed custody (SHIKKI_E2E_CUSTODY_FILE).
+///
+/// Tests:
+/// corruptedCustodyReportsReasonInStatus
+/// reencryptReturnsEntryCount
+///
+/// No real Keychain; no real broker; no vw.obyw.one.
+/// KAGAMI SCOPE: ShiSecretsE2ETests
 @Suite("VaultReencryptE2ETests", .serialized, .timeLimit(.minutes(4)))
 struct VaultReencryptE2ETests {
 
@@ -50,7 +48,6 @@ struct VaultReencryptE2ETests {
         let binaryPath = try await VaultCustodyE2ETests.resolveBinary()
         let baseEnv = sandbox.brokerEnvironment(clientID: Self.fixtureClientID, clientSecret: Self.fixtureClientSecret, vaultPort: server.port)
 
-        // ── Phase 1: unlock vault so custody file is written ───────────────
         var env1 = baseEnv
         env1["SHIKKI_BROKER_SOCKET"] = socketPath1
 
@@ -71,13 +68,11 @@ struct VaultReencryptE2ETests {
             "custody file must exist after unlock"
         )
         broker1.terminate()
-        try await Task.sleep(nanoseconds: 200_000_000) // 200 ms for clean shutdown
+        try await Task.sleep(nanoseconds: 200_000_000)
 
-        // ── Phase 2: corrupt the custody file ─────────────────────────────
         let garbage = Data([0xDE, 0xAD, 0xBE, 0xEF, 0x00, 0xFF, 0xAB, 0xCD])
         try garbage.write(to: URL(fileURLWithPath: custodyFile))
 
-        // ── Phase 3: start fresh broker — restore will fail ────────────────
         var env2 = baseEnv
         env2["SHIKKI_BROKER_SOCKET"] = socketPath2
 
@@ -88,12 +83,10 @@ struct VaultReencryptE2ETests {
         }
         try await waitForSocket(socketPath2, timeout: 15)
 
-        // Give the broker time to attempt (and fail) the custody restore.
-        try await Task.sleep(nanoseconds: 500_000_000) // 500 ms
+        try await Task.sleep(nanoseconds: 500_000_000)
 
         let client2 = ProductionBrokerClient(socket: SocketConnection(socketPath: socketPath2))
 
-        // BR-08: failed store read → locked with a non-nil reason.
         let status = try await client2.vaultStatus()
         #expect(status.locked == true, "vault must be locked after corrupted custody")
         #expect(
@@ -120,8 +113,6 @@ struct VaultReencryptE2ETests {
         try await server.start()
         defer { server.stop() }
 
-        // Seed 3 plaintext entries directly on the server (bypassing client encryption).
-        // These simulate legacy ciphers written before the encryption fix (#47).
         let plainCount = 3
         for i in 1...plainCount {
             _ = server.seedPlaintextCipher(name: "legacy-secret-\(i)", notes: "plainvalue-\(i)")
@@ -139,13 +130,11 @@ struct VaultReencryptE2ETests {
 
         let client = ProductionBrokerClient(socket: SocketConnection(socketPath: socketPath))
 
-        // Unlock vault first — required to derive the session key used for encryption.
         try await client.vaultUnlock(
             masterPassword: Self.fixturePassword,
             email: Self.fixtureEmail
         )
 
-        // BR-10: vault.reencrypt re-encrypts the legacy plaintext ciphers.
         let result = try await client.vaultReencrypt()
         #expect(
             result.count == plainCount,
@@ -156,16 +145,12 @@ struct VaultReencryptE2ETests {
             "BR-10: vault.reencrypt must succeed for all items, failures=\(result.failures)"
         )
 
-        // Assert server now holds EncStrings (name and notes both start with "2.").
-        // FakeVaultwardenServer.assertCiphersAreEncrypted() throws if any field is plaintext.
         try server.assertCiphersAreEncrypted()
     }
 
     // MARK: - Helpers
 
     private func waitForSocket(_ path: String, timeout: TimeInterval) async throws {
-        // Delegates to the shared helper that serialises broker startups via
-        // BrokerProcessGate, preventing socket-wait timeouts under CPU contention.
         try await E2ESupport.waitForBrokerSocket(path, timeout: timeout)
     }
 }

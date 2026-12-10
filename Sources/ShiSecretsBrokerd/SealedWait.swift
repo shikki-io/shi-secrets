@@ -71,7 +71,9 @@ internal func awaitUnseal<T>(
                 log(message)
                 lastReason = message
             }
-            try? SealedState(reason: message, since: started, attempts: attempts).write(to: stateURL)
+            BrokerWarning.ifFails("sealed state not recorded, `shi secrets status` cannot show why") {
+                try SealedState(reason: message, since: started, attempts: attempts).write(to: stateURL)
+            }
             await sleep(retryInterval)
         }
     }

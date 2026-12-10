@@ -1,14 +1,13 @@
-// KeychainAutoUnlockTests: the daemon unlocks from the Keychain master password
-// behind a biometric gate, and never leaks the password (R1, R8).
-//
-// No test reaches the real Keychain or Touch ID: the store and the gate are
-// in-memory doubles.
-
 import Foundation
 import Testing
 @testable import ShiSecretsBrokerd
 import ShiSecretsKit
 
+/// KeychainAutoUnlockTests: the daemon unlocks from the Keychain master password
+/// behind a biometric gate, and never leaks the password (R1, R8).
+///
+/// No test reaches the real Keychain or Touch ID: the store and the gate are
+/// in-memory doubles.
 private struct ApprovingGate: BiometricGate {
     func authenticate(reason: String) async throws {}
 }

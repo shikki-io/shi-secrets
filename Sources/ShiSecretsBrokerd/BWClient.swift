@@ -112,14 +112,14 @@ public protocol BWClient: BWClientWriteBack, Sendable {
 
     // MARK: - Vault lock (spec 7c2e9a14 W0, BR-06)
 
-    /// Drop the vault key from memory AND from the custody store (BR-06).
+    /// Drop the vault key from memory AND from the custody store.
     /// After this call, isVaultUnlocked is false and the operator must
     /// re-type the master password to re-unlock.
     func lock() async throws
 
-    /// Drop the vault key from memory ONLY — custody store preserved (BR-03).
+    /// Drop the vault key from memory ONLY — custody store preserved.
     /// Used by the device-lock path so unlock can restore the key from
-    /// custody without a master-password prompt (BR-04).
+    /// custody without a master-password prompt.
     func lockMemoryOnly() async throws
 
     // MARK: - Status (spec 7c2e9a14 W4, BR-07, BR-08)
@@ -133,17 +133,17 @@ public protocol BWClient: BWClientWriteBack, Sendable {
     // MARK: - Re-encryption (spec 7c2e9a14 W4, BR-10)
 
     /// Scan the vault for legacy plaintext ciphers, re-encrypt each one with
-    /// the current vault session key, and return a summary (BR-10).
+    /// the current vault session key, and return a summary.
     ///
     /// `dryRun=true` (the default) reports what would be done without writing.
     /// `dryRun=false` writes each plaintext cipher back as an EncString.
     /// Throws VaultReencryptError.partialFailure if any single item fails.
     func reEncryptLegacyPlaintext(dryRun: Bool) async throws -> VaultReencryptResult
 
-    /// Backed-up, verified, rollback-safe re-encrypt (spec 02b4fc9d W5). `apply == false` only counts.
+    /// Backed-up, verified, rollback-safe re-encrypt. `apply == false` only counts.
     func safeReencrypt(apply: Bool) async throws -> SafeReencryptReport
 
-    /// Read-only counts of the vault (spec 02b4fc9d W5). Writes nothing.
+    /// Read-only counts of the vault. Writes nothing.
     func vaultAudit() async throws -> VaultAuditReport
 
     /// The re-encrypt rehearsed on an in-memory copy of the vault. Server is read only.
@@ -266,12 +266,12 @@ public actor InMemoryBWClient: BWClient {
     /// Whether the in-memory vault is unlocked.
     public var isVaultUnlocked: Bool { _vaultUnlocked }
 
-    /// BR-06: drop the vault key. In-memory only (no custody in test double).
+    /// drop the vault key. In-memory only (no custody in test double).
     public func lock() async throws {
         _vaultUnlocked = false
     }
 
-    /// BR-03: device-lock path — same as lock() for in-memory (no custody to preserve).
+    /// device-lock path — same as lock() for in-memory (no custody to preserve).
     public func lockMemoryOnly() async throws {
         _vaultUnlocked = false
     }
@@ -413,14 +413,14 @@ public actor ProductionBWClient: BWClient {
         }
     }
 
-    /// BR-06: drop the vault key from memory AND from the custody store.
+    /// drop the vault key from memory AND from the custody store.
     public func lock() async throws {
         guard let vc = vaultClient else { return }
         await vc.lockVault()
     }
 
-    /// BR-03: device-lock path — drop the vault key from memory ONLY.
-    /// Custody file is preserved so device-unlock can restore without a password (BR-04).
+    /// device-lock path — drop the vault key from memory ONLY.
+    /// Custody file is preserved so device-unlock can restore without a password.
     public func lockMemoryOnly() async throws {
         guard let vc = vaultClient else { return }
         await vc.lockVaultMemoryOnly()
@@ -436,14 +436,13 @@ public actor ProductionBWClient: BWClient {
     }
 
     /// Try to restore the vault key from the custody backend without the
-    /// master password (BR-04). No-op if no key is stored.
-    /// On error, sets lockReason on the VaultwardenClient (BR-08, BR-09).
+    /// master password. No-op if no key is stored.
+    /// On error, sets lockReason on the VaultwardenClient.
     public func restorePersistedKey() async {
         guard let vc = vaultClient else { return }
         do {
             try await vc.restoreFromCustody()
         } catch {
-            // BR-08: a failed store read reports locked with reason.
             await vc.setLockReason(
                 "stored key no longer decrypts — run `shi secrets unlock`"
             )
@@ -468,7 +467,7 @@ public actor ProductionBWClient: BWClient {
         }
     }
 
-    /// reEncryptLegacyPlaintext: delegates to VaultwardenClient.reEncryptLegacyPlaintext (BR-10).
+    /// reEncryptLegacyPlaintext: delegates to VaultwardenClient.reEncryptLegacyPlaintext.
     public func reEncryptLegacyPlaintext(dryRun: Bool) async throws -> VaultReencryptResult {
         guard let vc = vaultClient else {
             throw VaultReencryptError.notWired

@@ -127,9 +127,9 @@ public actor BrokerDaemon {
     /// required by `ShiSecretsModule`.
     public let adminVerifier: AdminActionVerifier?
 
-    // DeviceLockObserver + test seam.
-    // Both are nil until wireDeviceLock(_:simulationSource:) is called.
-    // Not init parameters — keeps BrokerDaemon.init non-breaking.
+    /// DeviceLockObserver + test seam.
+    /// Both are nil until wireDeviceLock(_:simulationSource:) is called.
+    /// Not init parameters — keeps BrokerDaemon.init non-breaking.
     public var deviceLockObserver: DeviceLockObserver?
     /// Non-nil only in devMode (--dry-run). Used by BrokerWireDispatcher
     /// for vault.simulate.device_lock / vault.simulate.device_unlock.
@@ -269,9 +269,6 @@ public actor BrokerDaemon {
             try await registerKernelJobs()
         }
 
-        // 5. Start device-lock observation (spec 7c2e9a14 W2, BR-03/BR-04).
-        // Uses SystemDeviceLockSignalSource in production and
-        // ManualDeviceLockSignalSource in --dry-run mode (test seam).
         await deviceLockObserver?.start()
 
         started = true

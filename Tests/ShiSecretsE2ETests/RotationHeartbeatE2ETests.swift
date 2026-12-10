@@ -1,7 +1,3 @@
-// RotationHeartbeatE2ETests: a running broker reports a rotation run through
-// vault.status after a tick (R5). Real binary; --dry-run caps the scheduler's
-// sleep so the 300 s hot interval elapses in a second.
-//
 // kagami-scope: ShiSecretsE2ETests
 
 import ShiSecretsKit
@@ -10,6 +6,9 @@ import ShellKit
 import ShiSecretsClient
 import Testing
 
+/// RotationHeartbeatE2ETests: a running broker reports a rotation run through
+/// vault.status after a tick (R5). Real binary; --dry-run caps the scheduler's
+/// sleep so the 300 s hot interval elapses in a second.
 @Suite("RotationHeartbeatE2ETests", .serialized, .timeLimit(.minutes(4)))
 struct RotationHeartbeatE2ETests {
 

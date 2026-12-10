@@ -248,17 +248,11 @@ public struct DryRunBootstrap: Sendable {
         let bw = ProductionBWClient()
         await bw.wire(client: vaultClient)
 
-        // File-backed custody for E2E tests.
-        // SHIKKI_E2E_CUSTODY_FILE — path to the vault key file.
-        // If present, wire the custody and try to restore a persisted key
-        // so that a restarted broker in a multi-launch test scenario
-        // can skip the master-password prompt (BR-04).
         if let custodyPath = env["SHIKKI_E2E_CUSTODY_FILE"], !custodyPath.isEmpty {
             let custody = FileBackedVaultKeyCustody(
                 fileURL: URL(fileURLWithPath: custodyPath)
             )
             await bw.wireCustody(custody)
-            // Non-fatal: if no key file exists yet, restorePersistedKey is a no-op.
             await bw.restorePersistedKey()
         }
 

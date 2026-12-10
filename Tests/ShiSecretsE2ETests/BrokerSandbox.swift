@@ -3,22 +3,21 @@ import CoreKitTestSupport
 import Foundation
 import ShellKit
 
-// BrokerSandbox — the one shared setup for every broker-process E2E test
-// (review of shi-secrets#53: "refactorize it in one method", "be DRY").
-//
-// Paths: the sandbox directory comes from CoreKitTestSupport.TestScratch, the
-// fleet's test-path SSoT (`<package>/.tests/.test-runs/<run>/<scope>/<uuid>`).
-// It is the broker's HOME and holds the custody file, so no test touches the
-// operator's real home.
-//
-// Sockets are the one exception: a Unix-domain socket path is limited to 104
-// bytes on macOS (`sun_path`), and the scratch directory alone is longer than
-// that inside a worktree. Sockets therefore stay at a short `/tmp/sh-e-*.s`
-// path (E2ESupport.socketPath()) and are removed in `cleanUp()`.
-//
-// Subprocesses: ShellKit's DetachedProcess (process group, SIGTERM/SIGKILL
-// escalation) — never a raw Process.
-
+/// BrokerSandbox — the one shared setup for every broker-process E2E test
+/// .
+///
+/// Paths: the sandbox directory comes from CoreKitTestSupport.TestScratch, the
+/// fleet's test-path SSoT (`<package>/.tests/.test-runs/<run>/<scope>/<uuid>`).
+/// It is the broker's HOME and holds the custody file, so no test touches the
+/// operator's real home.
+///
+/// Sockets are the one exception: a Unix-domain socket path is limited to 104
+/// bytes on macOS (`sun_path`), and the scratch directory alone is longer than
+/// that inside a worktree. Sockets therefore stay at a short `/tmp/sh-e-*.s`
+/// path (E2ESupport.socketPath()) and are removed in `cleanUp()`.
+///
+/// Subprocesses: ShellKit's DetachedProcess (process group, SIGTERM/SIGKILL
+/// escalation) — never a raw Process.
 final class BrokerSandbox: Sendable {
 
     private static let scratch = TestScratch.forPackage()

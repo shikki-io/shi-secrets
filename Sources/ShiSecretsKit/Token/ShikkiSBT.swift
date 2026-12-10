@@ -132,8 +132,7 @@ extension ShikkiSBT.Claims {
         }
         // BR-A-06 hygiene scan — guards against a future CodingKeys change
         // accidentally reintroducing "expires_at" into the serialized output.
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
+        let encoder = JSONEncoder.secretsISO8601
         guard let data = try? encoder.encode(self),
               let json = String(data: data, encoding: .utf8) else {
             // If we cannot serialize the claims, defer to the caller's own

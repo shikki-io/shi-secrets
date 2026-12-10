@@ -4,9 +4,8 @@ import Foundation
 import Testing
 @testable import ShiSecretsKit
 
-// VaultAuditTests: the audit counts by type and by plaintext / encrypted / error,
-// and never carries an item name or a value.
-
+/// VaultAuditTests: the audit counts by type and by plaintext / encrypted / error,
+/// and never carries an item name or a value.
 @Suite("Vault audit")
 struct VaultAuditTests {
 

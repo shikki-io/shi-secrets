@@ -126,14 +126,11 @@ public actor JobHistoryStore {
     /// `url` nil keeps the history in memory only.
     public init(url: URL?) {
         self.url = url
-        if let url, let data = try? Data(contentsOf: url) {
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .iso8601
-            do {
-                records = try decoder.decode([JobRunRecord].self, from: data)
-            } catch {
-                FileHandle.standardError.write(Data("job history unreadable, starting empty: \(error)\n".utf8))
-            }
+        guard let url, FileManager.default.fileExists(atPath: url.path) else { return }
+        do {
+            records = try JSONDecoder.secretsISO8601.decode([JobRunRecord].self, from: Data(contentsOf: url))
+        } catch {
+            BrokerWarning.emit("job history unreadable, starting empty: \(error)")
         }
     }
 
@@ -170,13 +167,11 @@ public actor JobHistoryStore {
 
     private func persist() {
         guard let url else { return }
-        try? FileManager.default.createDirectory(
-            at: url.deletingLastPathComponent(), withIntermediateDirectories: true
-        )
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        if let data = try? encoder.encode(records) {
-            try? data.write(to: url, options: .atomic)
+        BrokerWarning.ifFails("job history not saved") {
+            try FileManager.default.createDirectory(
+                at: url.deletingLastPathComponent(), withIntermediateDirectories: true
+            )
+            try JSONEncoder.secretsISO8601.encode(records).write(to: url, options: .atomic)
         }
     }
 }

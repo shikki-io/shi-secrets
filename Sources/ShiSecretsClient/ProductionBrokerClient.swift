@@ -77,11 +77,12 @@ public actor ProductionBrokerClient: BrokerClient {
     /// Read-only vault counts (vault.audit).
     public func vaultAudit() async throws -> VaultAuditReport {
         let result = try await call(method: "vault.audit", params: .object([:]))
-        let data = try JSONEncoder().encode(result)
-        guard let report = try? JSONDecoder().decode(VaultAuditReport.self, from: data) else {
-            throw BrokerClientError.wireDecodeFailed("vault.audit expected a VaultAuditReport")
+        let data = try JSONEncoder.secrets.encode(result)
+        do {
+            return try JSONDecoder.secrets.decode(VaultAuditReport.self, from: data)
+        } catch {
+            throw BrokerClientError.wireDecodeFailed("vault.audit expected a VaultAuditReport: \(error)")
         }
-        return report
     }
 
     // MARK: - secret.*
@@ -187,7 +188,7 @@ public actor ProductionBrokerClient: BrokerClient {
     }
 
     /// Query locked/unlocked state from the broker (vault.status).
-    /// BR-07: returns locked flag plus optional reason (BR-08) and backend (BR-07).
+    /// returns locked flag plus optional reason and backend.
     public func vaultStatus() async throws -> VaultStatus {
         let result = try await call(method: "vault.status", params: .object([:]))
         guard case let .object(obj) = result, case let .bool(locked) = obj["locked"] else {
@@ -227,7 +228,7 @@ public actor ProductionBrokerClient: BrokerClient {
         _ = try await call(method: "vault.simulate.device_unlock", params: .object([:]))
     }
 
-    /// Re-encrypt legacy plaintext vault entries (vault.reencrypt, BR-10).
+    /// Re-encrypt legacy plaintext vault entries.
     ///
     /// Always the safe path: encrypted backup, verification, rollback on failure.
     /// `count` is the number of ciphers rewritten; `failures` is keyed by opaque id.
@@ -236,14 +237,15 @@ public actor ProductionBrokerClient: BrokerClient {
         return VaultReencryptResult(count: report.reencrypted, failures: report.failures)
     }
 
-    /// Safe re-encrypt (spec 02b4fc9d W5). `apply == false` is a dry run: counts only.
+    /// Safe re-encrypt. `apply == false` is a dry run: counts only.
     public func vaultReencryptSafe(apply: Bool) async throws -> SafeReencryptReport {
         let result = try await call(method: "vault.reencrypt", params: .object(["mode": .string(apply ? "apply" : "dry-run")]))
-        let data = try JSONEncoder().encode(result)
-        guard let report = try? JSONDecoder().decode(SafeReencryptReport.self, from: data) else {
-            throw BrokerClientError.wireDecodeFailed("vault.reencrypt expected a SafeReencryptReport")
+        let data = try JSONEncoder.secrets.encode(result)
+        do {
+            return try JSONDecoder.secrets.decode(SafeReencryptReport.self, from: data)
+        } catch {
+            throw BrokerClientError.wireDecodeFailed("vault.reencrypt expected a SafeReencryptReport: \(error)")
         }
-        return report
     }
 
     // MARK: - Internals
@@ -276,21 +278,18 @@ public actor ProductionBrokerClient: BrokerClient {
 
     private func decodeResult<T: Decodable>(_ value: JSONValue, as type: T.Type) throws -> T {
         let data = try jsonValueToData(value)
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
+        let decoder = JSONDecoder.secretsISO8601
         return try decoder.decode(type, from: data)
     }
 
     private func jsonValueToData(_ value: JSONValue) throws -> Data {
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
+        let encoder = JSONEncoder.secretsISO8601
         return try encoder.encode(value)
     }
 
     private func jsonValueFromEncodable<T: Encodable>(_ value: T) throws -> JSONValue {
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
+        let encoder = JSONEncoder.secretsISO8601
         let data = try encoder.encode(value)
-        return try JSONDecoder().decode(JSONValue.self, from: data)
+        return try JSONDecoder.secrets.decode(JSONValue.self, from: data)
     }
 }

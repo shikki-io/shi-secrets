@@ -143,9 +143,7 @@ public struct Bootstrap {
     public static func readVaultURLFromTOML(
         homeDirectory: String = NSHomeDirectory()
     ) -> String? {
-        let tomlPath = (homeDirectory as NSString)
-            .appendingPathComponent(".shikki/settings/secrets-brokerd.toml")
-        guard let text = try? String(contentsOfFile: tomlPath, encoding: .utf8) else {
+        guard let text = try? String(contentsOf: SecretsPaths.settings(home: homeDirectory), encoding: .utf8) else {
             return nil
         }
         for rawLine in text.split(separator: "\n", omittingEmptySubsequences: false) {

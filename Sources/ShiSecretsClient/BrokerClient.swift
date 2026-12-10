@@ -39,7 +39,7 @@ public protocol BrokerClient: Sendable {
     func vaultUnlock(masterPassword: String, email: String) async throws
     /// Query the daemon's locked/unlocked state (no secret material returned).
     func vaultStatus() async throws -> VaultStatus
-    /// Drop the vault key from memory and custody store (BR-06).
+    /// Drop the vault key from memory and custody store.
     func vaultLock() async throws
 
     // MARK: - Simulation (spec 7c2e9a14 W2, --dry-run / test only)
@@ -78,9 +78,6 @@ public struct VaultStatus: Sendable, Equatable {
         self.rotation = rotation
     }
 }
-
-// VaultReencryptResult is declared in ShiSecretsKit/Auth/VaultReencryptor.swift
-// so ShiSecretsBrokerd (which imports ShiSecretsKit) can also reference it.
 
 // MARK: - Result types
 

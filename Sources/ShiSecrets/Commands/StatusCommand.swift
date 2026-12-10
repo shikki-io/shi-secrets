@@ -304,8 +304,7 @@ public struct StatusCommand {
             sync: describe(s.sync),
             overall: s.overall.rawValue
         )
-        let enc = JSONEncoder()
-        enc.outputFormatting = [.sortedKeys]
+        let enc = JSONEncoder.secretsSorted
         return (try? String(data: enc.encode(out), encoding: .utf8)) ?? "{}"
     }
 

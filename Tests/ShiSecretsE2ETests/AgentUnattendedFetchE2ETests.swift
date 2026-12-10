@@ -1,7 +1,3 @@
-// AgentUnattendedFetchE2ETests: an agent with a scoped token fetches a secret
-// with no operator action while the vault is unlocked, and the broker holds an
-// audit row for it (R7). Real binary with [rbac] mode = "enforce".
-//
 // kagami-scope: ShiSecretsE2ETests
 
 import Foundation
@@ -10,6 +6,9 @@ import ShiSecretsClient
 import ShiSecretsKit
 import Testing
 
+/// AgentUnattendedFetchE2ETests: an agent with a scoped token fetches a secret
+/// with no operator action while the vault is unlocked, and the broker holds an
+/// audit row for it (R7). Real binary with [rbac] mode = "enforce".
 @Suite("AgentUnattendedFetchE2ETests", .serialized, .timeLimit(.minutes(4)))
 struct AgentUnattendedFetchE2ETests {
 

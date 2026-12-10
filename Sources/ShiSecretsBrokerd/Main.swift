@@ -10,18 +10,18 @@ import ShiSecretsKit
 // macOS LaunchAgent (or direct invocation) enters here. No ShikkiKernel
 // supervisor required — the daemon manages its own lifecycle.
 //
-// BR-I-04: bootstrap.unseal is the first runtime action. A missing or malformed
-// Keychain credential is a permanent config gap, so the daemon does NOT exit:
-// it stays alive, records why in ~/.shikki/run/secrets-brokerd.sealed and retries
-// every few seconds (see SealedWait.swift). That lets the plist use a plain
-// KeepAlive=true without a launchd restart loop. Any other bootstrap error exits
-// non-zero and launchd restarts it.
 //
 // Signal handling: SIGTERM / SIGINT cancel the watchdog task, which calls
 // socket.shutdown() so accept() returns EBADF and runAcceptLoop exits.
 
 // MARK: - Shutdown coordinator (actor-isolated)
 
+/// bootstrap.unseal is the first runtime action. A missing or malformed
+/// Keychain credential is a permanent config gap, so the daemon does NOT exit:
+/// it stays alive, records why in ~/.shikki/run/secrets-brokerd.sealed and retries
+/// every few seconds (see SealedWait.swift). That lets the plist use a plain
+/// KeepAlive=true without a launchd restart loop. Any other bootstrap error exits
+/// non-zero and launchd restarts it.
 private actor ShutdownCoordinator {
     private var shutdownContinuation: CheckedContinuation<Void, Never>?
     private var triggered = false
@@ -68,8 +68,7 @@ struct BrokerMain {
             exit(await RehearseCopy.run(arguments: cliArgs))
         }
 
-        // Signal handlers go in before bootstrap so a SIGTERM while sealed is
-        // honoured, and so the sender of every stop request is recorded.
+        // WHY: installed before bootstrap so a SIGTERM while sealed is honoured and its sender recorded.
         StopSignal.install {
             Task { await shutdownCoordinator.triggerShutdown() }
         }
@@ -159,7 +158,9 @@ struct BrokerMain {
             }
             guard let (prodVault, unsealedKey) = unsealed else {
                 let stopLine = StopSignal.describe(StopSignal.recorded)
-                try? LastExit(at: Date(), summary: stopLine).write(to: LastExit.defaultURL())
+                BrokerWarning.ifFails("last exit not recorded") {
+                    try LastExit(at: Date(), summary: stopLine).write(to: LastExit.defaultURL())
+                }
                 log(stopLine)
                 log("shikki-secrets-brokerd: stopped while sealed.")
                 return
@@ -167,19 +168,12 @@ struct BrokerMain {
             signingKey = unsealedKey
             let prod = ProductionBWClient()
             await prod.wire(client: prodVault)
-            // Wire AppleKeychainCustody (BR-02) and attempt
-            // a silent key restore so a process restart after a clean unlock
-            // does not require a master-password re-entry (BR-04).
-            // AppleKeychainCustody.checkAvailability() throws dataProtectionUnavailable
-            // if the binary lacks keychain-access-groups — wireCustody is no-op in that
-            // case (key stays memory-only, not a fatal error at startup).
-            // The Keychain seam comes from the DI container (ShiSecretsModule
-            // registers the Security-framework store); custody never builds it.
             let keychainContainer = DIContainer()
             ShiSecretsModule().register(into: keychainContainer)
             let keychainCustody = AppleKeychainCustody(
                 keychain: try keychainContainer.resolve((any KeychainStore).self)
             )
+            // WHY: without the keychain-access-groups entitlement this is a no-op and the key stays in memory.
             await prod.wireCustody(keychainCustody)
             await prod.restorePersistedKey()
             #if canImport(Security) && os(macOS)
@@ -224,10 +218,11 @@ struct BrokerMain {
         // secret.list / secret.set bypass handleRequest and work regardless of the
         // allowlist. Only secret.get is gated.
         let brokerdSettings = BrokerdSettings.loadOrDefault()
-        try? BrokerdSettings.writeDefaultIfMissing(
-            at: URL(fileURLWithPath: (BrokerHome.path() as NSString)
-                .appendingPathComponent(".shikki/settings/secrets-brokerd.toml"))
-        )
+        do {
+            try BrokerdSettings.writeDefaultIfMissing(at: SecretsPaths.settings())
+        } catch {
+            log("shikki-secrets-brokerd: WARN could not write the default settings file: \(error)")
+        }
         if brokerdSettings.isWildcardAllowlist {
             log("shikki-secrets-brokerd: WARN scope allowlist is \"**\" — DEV ONLY. Configure ~/.shikki/settings/secrets-brokerd.toml [scope].allowlist for production (e.g. allowlist = [\"shi/**\", \"ci/**\"])")
         }
@@ -262,8 +257,6 @@ struct BrokerMain {
         let systemScopePolicy: ScopePolicy?
         do {
             if devArgs.isIsolatedFromRealKeychain {
-                // dev/dry-run: no per-system policy; reading the real Keychain
-                // here blocked the boot before the socket bound.
                 log("shikki-secrets-brokerd: isolated mode — per-system ScopePolicy skipped (real Keychain not consulted)")
                 systemScopePolicy = nil
             } else {
@@ -344,10 +337,6 @@ struct BrokerMain {
             devMode: devArgs.enabled || devArgs.dryRun
         )
 
-        // ── 2b. Wire DeviceLockObserver (spec 7c2e9a14 W2) ────────────────
-        // --dry-run: ManualDeviceLockSignalSource (test seam via wire protocol).
-        // --dev-mode: same (no real screen-lock in dev mode).
-        // production: SystemDeviceLockSignalSource (real macOS notifications).
         let lockSignalSource: any DeviceLockSignalSource
         let manualLockSource: ManualDeviceLockSignalSource?
         if devArgs.dryRun || devArgs.enabled {
@@ -373,8 +362,6 @@ struct BrokerMain {
 
         log("shikki-secrets-brokerd ready — socket: \(socketPath)")
 
-        // The kernel registered the rotation jobs in start(); this is what puts
-        // them on a clock. Before it, nothing ever ran them.
         var kernelClock: any KernelClock = SystemKernelClock()
         if devArgs.dryRun,
            let raw = SecretsEnvKey.value(.e2eRotationTickSeconds),
@@ -404,9 +391,6 @@ struct BrokerMain {
         // ── 5. Accept loop — runs forever until shutdown ───────────────────
         // CRIT-1: peerUid is now threaded per-connection from peerCredentials(fd:)
         // inside runAcceptLoop. The static uid local var is no longer used here.
-        // Agent identities: scoped tokens, presence-gated issue and revoke.
-        // --dry-run / --dev-mode approve the presence check so process E2E tests
-        // can issue tokens; production asks Touch ID.
         let presenceGate: any BiometricGate
         if devArgs.dryRun || devArgs.enabled {
             presenceGate = AutoApprovingGate()
@@ -436,7 +420,9 @@ struct BrokerMain {
         watchTask.cancel()
         await kernel.stop()
         let stopLine = StopSignal.describe(StopSignal.recorded)
-        try? LastExit(at: Date(), summary: stopLine).write(to: LastExit.defaultURL())
+        BrokerWarning.ifFails("last exit not recorded") {
+            try LastExit(at: Date(), summary: stopLine).write(to: LastExit.defaultURL())
+        }
         log(stopLine)
         log("shikki-secrets-brokerd: accept loop exited — daemon stopped.")
     }

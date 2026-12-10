@@ -144,7 +144,6 @@ struct TokenCacheHTTPTests {
         try await cache.recordSuccess(token: fresh.accessToken, ttl: fresh.expiresAt.timeIntervalSinceNow)
 
         #expect(httpCallCount == 1, "Expected exactly 1 Vault call")
-        // Canonical service/account after io.shikki.vault-key consolidation (spec 7c2e9a14).
         let stored = await store.rawRead(service: "io.shikki.vault-key",
                                          account: "access-token")
         #expect(stored != nil, "Token must be written to store")

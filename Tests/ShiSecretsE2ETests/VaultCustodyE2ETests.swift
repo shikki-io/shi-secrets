@@ -1,17 +1,3 @@
-// VaultCustodyE2ETests — process-level E2E for vault key custody.
-//
-// spec: 7c2e9a14 vault-lock-per-platform rev 3, W0.
-// Harness: real shi-secrets-brokerd binary, FakeVaultwardenServer,
-//          --dry-run, file-backed custody (SHIKKI_E2E_CUSTODY_FILE).
-//
-// Tests:
-//   T-01: unlockPersistsKeyThenRestartOpensWithoutPassword  — BR-04
-//   T-03: lockClearsMemoryAndStore                          — BR-06
-//   T-06: masterPasswordIsNeverWritten                      — BR-01
-//
-// KAGAMI SCOPE: ShiSecretsE2ETests
-// All tests run through FakeVaultwardenServer; no real Keychain; no vw.obyw.one.
-
 import Foundation
 import ShiSecretsClient
 import ShellKit
@@ -20,6 +6,18 @@ import Testing
 
 // kagami-scope: ShiSecretsE2ETests
 
+/// VaultCustodyE2ETests — process-level E2E for vault key custody.
+///
+/// Harness: real shi-secrets-brokerd binary, FakeVaultwardenServer,
+///          --dry-run, file-backed custody (SHIKKI_E2E_CUSTODY_FILE).
+///
+/// Tests:
+/// unlockPersistsKeyThenRestartOpensWithoutPassword
+/// lockClearsMemoryAndStore
+/// masterPasswordIsNeverWritten
+///
+/// KAGAMI SCOPE: ShiSecretsE2ETests
+/// All tests run through FakeVaultwardenServer; no real Keychain; no vw.obyw.one.
 @Suite("VaultCustodyE2ETests", .serialized, .timeLimit(.minutes(4)))
 struct VaultCustodyE2ETests {
 
@@ -51,17 +49,14 @@ struct VaultCustodyE2ETests {
         let binaryPath = try await Self.resolveBinary()
         let baseEnv = sandbox.brokerEnvironment(clientID: Self.fixtureClientID, clientSecret: Self.fixtureClientSecret, vaultPort: server.port, socketPath: socketPath)
 
-        // ── Launch broker1 ──────────────────────────────────────────────────
         let broker1 = try sandbox.launchBroker(binaryPath: binaryPath, socketPath: socketPath, environment: baseEnv)
         try await waitForSocket(socketPath, timeout: 15)
 
         let client1 = ProductionBrokerClient(socket: SocketConnection(socketPath: socketPath))
 
-        // Vault starts locked.
         let s1 = try await client1.vaultStatus()
         #expect(s1.locked == true, "vault must start locked before unlock")
 
-        // Unlock the vault.
         try await client1.vaultUnlock(
             masterPassword: Self.fixturePassword,
             email: Self.fixtureEmail
@@ -69,25 +64,21 @@ struct VaultCustodyE2ETests {
         let s2 = try await client1.vaultStatus()
         #expect(s2.locked == false, "vault must be unlocked after unlock")
 
-        // Verify custody file was written.
         #expect(
             FileManager.default.fileExists(atPath: custodyFile),
             "custody file must exist after unlock"
         )
 
-        // Kill broker1.
         broker1.terminate()
         try await waitForSocketGone(socketPath, timeout: 5)
         try? FileManager.default.removeItem(atPath: socketPath)
 
-        // ── Launch broker2 on same custody file ────────────────────────────
         let broker2 = try sandbox.launchBroker(binaryPath: binaryPath, socketPath: socketPath, environment: baseEnv)
         defer { broker2.terminate() }
         try await waitForSocket(socketPath, timeout: 15)
 
         let client2 = ProductionBrokerClient(socket: SocketConnection(socketPath: socketPath))
 
-        // BR-04: vault must be unlocked without a master-password call.
         let s3 = try await client2.vaultStatus()
         #expect(
             s3.locked == false,
@@ -122,7 +113,6 @@ struct VaultCustodyE2ETests {
 
         let client = ProductionBrokerClient(socket: SocketConnection(socketPath: socketPath))
 
-        // Unlock then lock.
         try await client.vaultUnlock(
             masterPassword: Self.fixturePassword,
             email: Self.fixtureEmail
@@ -130,26 +120,21 @@ struct VaultCustodyE2ETests {
         let afterUnlock = try await client.vaultStatus()
         #expect(afterUnlock.locked == false, "vault must be unlocked before lock test")
 
-        // Verify custody file exists after unlock.
         #expect(
             FileManager.default.fileExists(atPath: custodyFile),
             "custody file must exist after unlock"
         )
 
-        // Lock the vault.
         try await client.vaultLock()
 
-        // Memory: must report locked immediately.
         let afterLock = try await client.vaultStatus()
         #expect(afterLock.locked == true, "vault must be locked after vault.lock")
 
-        // Store: custody file must be gone.
         #expect(
             !FileManager.default.fileExists(atPath: custodyFile),
             "custody file must be deleted after vault.lock (BR-06)"
         )
 
-        // Restart and confirm the vault is still locked (no key in custody).
         broker1.terminate()
         try await waitForSocketGone(socketPath, timeout: 5)
         try? FileManager.default.removeItem(atPath: socketPath)
@@ -197,8 +182,6 @@ struct VaultCustodyE2ETests {
             email: Self.fixtureEmail
         )
 
-        // Scan every file in tmpDir for the master password.
-        // BR-01: the password must NEVER be written to any file.
         let password = Self.fixturePassword
         var violatingPaths: [String] = []
         let enumerator = FileManager.default.enumerator(atPath: sandbox.home)
@@ -208,12 +191,10 @@ struct VaultCustodyE2ETests {
             FileManager.default.fileExists(atPath: path, isDirectory: &isDir)
             guard !isDir.boolValue else { continue }
             guard let data = try? Data(contentsOf: URL(fileURLWithPath: path)) else { continue }
-            // Try text decoding; if it fails the file is binary and can't contain the password.
             if let text = String(data: data, encoding: .utf8), text.contains(password) {
                 violatingPaths.append(path)
             }
         }
-        // Also check the custody file bytes for the password as UTF-8.
         if FileManager.default.fileExists(atPath: custodyFile),
            let custodyData = try? Data(contentsOf: URL(fileURLWithPath: custodyFile)),
            let text = String(data: custodyData, encoding: .utf8),
@@ -230,9 +211,6 @@ struct VaultCustodyE2ETests {
     // MARK: - Helpers
 
     private func waitForSocket(_ path: String, timeout: TimeInterval) async throws {
-        // Delegates to the shared helper that serialises broker process startups
-        // across all E2E suites via BrokerProcessGate, preventing socket-wait
-        // timeouts under CPU contention.
         try await E2ESupport.waitForBrokerSocket(path, timeout: timeout)
     }
 
@@ -242,14 +220,12 @@ struct VaultCustodyE2ETests {
             if !FileManager.default.fileExists(atPath: path) { return }
             try await Task.sleep(nanoseconds: 100_000_000)
         }
-        // Not fatal — caller cleans up manually.
     }
 
     static func resolveBinary() async throws -> String {
         let cwd = FileManager.default.currentDirectoryPath
         let path = URL(filePath: cwd).appending(components: ".build", "debug", "shi-secrets-brokerd").path
         if !FileManager.default.fileExists(atPath: path) {
-            // ShellKit, not a raw Process: timeout + process-group escalation.
             _ = try await TimedShellExecutor().run(
                 ["swift", "build", "--product", "shi-secrets-brokerd"],
                 cwd: cwd, env: nil, timeout: 900, stdin: nil

@@ -83,8 +83,7 @@ public struct ManifestVerifier: Sendable {
         guard pinnedPublicKey.isValidSignature(signatureBytes, for: manifestBytes) else {
             throw VerifyError.signatureMismatch
         }
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
+        let decoder = JSONDecoder.secretsISO8601
         do {
             return try decoder.decode(Manifest.self, from: manifestBytes)
         } catch {

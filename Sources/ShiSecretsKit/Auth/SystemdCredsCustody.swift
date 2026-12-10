@@ -1,27 +1,6 @@
 import Crypto
 import Foundation
 
-// SystemdCredsCustody — Linux TPM2 / systemd-creds VaultKeyCustody implementation.
-//
-// spec: 7c2e9a14 vault-lock-per-platform rev 3, W3.
-//
-// BR-05: On Linux the vault key is sealed to the machine with `systemd-creds` and
-// TPM2 and reaches the broker through CREDENTIALS_DIRECTORY. No TPM means a
-// refusal with a named reason — never a plaintext fallback.
-//
-// Architecture:
-//   - `store()` runs `systemd-creds encrypt --tpm2-device=auto --tpm2-pcrs=0+7`
-//     and writes the sealed blob to a sidecar file alongside the custody path.
-//   - `load()` reads the blob and runs `systemd-creds decrypt` to unseal it.
-//   - `clear()` removes the sidecar blob (best-effort, no throw per BR-06).
-//   - Non-Linux stub always throws `tpmUnavailable("systemd-creds not available")`.
-//
-// Test seam: an injected `SystemdCredsRunner` replaces the real subprocess calls
-// so no TPM is needed in CI (T-05).
-//
-// Real-device proof (AC-W3-2): reboot nuc-dev with a sealed credential, verify
-// the vault opens without a password. Operator-recorded in the PR; not automated.
-
 // MARK: - SystemdCredsRunner (test seam protocol)
 
 /// Abstracts the `systemd-creds` subprocess so tests can inject a fake runner.
@@ -56,17 +35,14 @@ public struct ProductionSystemdCredsRunner: SystemdCredsRunner, Sendable {
     }
 
     public func encrypt(_ data: Data) async throws -> Data {
-        // systemd-creds encrypt reads from stdin when source is "-".
-        // --tpm2-device=auto picks the first available TPM2 device.
-        // --tpm2-pcrs=0+7: seals to firmware measurements (PCR-0) and
-        // Secure Boot state (PCR-7) so a tampered boot chain cannot unseal.
+        // WHY: PCR 0 and 7 bind the blob to the firmware and Secure Boot state, so a tampered boot cannot unseal it.
         let blob = try await runProcess(
             arguments: [
                 "systemd-creds", "encrypt",
                 "--tpm2-device=auto",
                 "--tpm2-pcrs=0+7",
-                "-",   // source: stdin
-                "-",   // destination: stdout
+                "-",
+                "-",
             ],
             stdin: data
         )
@@ -82,8 +58,8 @@ public struct ProductionSystemdCredsRunner: SystemdCredsRunner, Sendable {
         let blob = try await runProcess(
             arguments: [
                 "systemd-creds", "decrypt",
-                "-",   // source: stdin
-                "-",   // destination: stdout
+                "-",
+                "-",
             ],
             stdin: blob
         )
@@ -166,20 +142,19 @@ public struct SystemdCredsCustody: VaultKeyCustody, Sendable {
         let plaintext = serializeVaultKeyPair(keys)
         let blob = try await runner.encrypt(plaintext)
         let dir = URL(fileURLWithPath: blobPath).deletingLastPathComponent().path
-        try? FileManager.default.createDirectory(
+        try FileManager.default.createDirectory(
             atPath: dir, withIntermediateDirectories: true
         )
         try blob.write(to: URL(fileURLWithPath: blobPath), options: [.atomic])
-        // 0o600: owner-read/write only.
-        try? FileManager.default.setAttributes(
+        try FileManager.default.setAttributes(
             [.posixPermissions: NSNumber(value: Int16(0o600))],
             ofItemAtPath: blobPath
         )
     }
 
     public func clear() async throws {
-        // Best-effort: no throw per BR-06 lock-must-not-be-blocked contract.
-        try? FileManager.default.removeItem(atPath: blobPath)
+        guard FileManager.default.fileExists(atPath: blobPath) else { return }
+        try FileManager.default.removeItem(atPath: blobPath)
     }
 }
 
@@ -214,7 +189,6 @@ public struct SystemdCredsCustody: VaultKeyCustody, Sendable {
     }
 
     public func clear() async throws {
-        // No-op — nothing was ever stored.
     }
 }
 
@@ -222,7 +196,7 @@ public struct SystemdCredsCustody: VaultKeyCustody, Sendable {
 
 // MARK: - Test helpers (all platforms)
 
-/// Fake systemd-creds runner for T-05 and CI.
+/// Fake systemd-creds runner and CI.
 /// Encrypts with a trivial in-memory XOR (not secure — test-only) to avoid
 /// any OS dependency. The actual byte pattern is irrelevant; correctness is
 /// that encrypt(decrypt(x)) == x AND that a missing TPM2 path is tested via
@@ -238,7 +212,6 @@ public struct FakeSystemdCredsRunner: SystemdCredsRunner, Sendable {
 
     public func encrypt(_ data: Data) async throws -> Data {
         if let err = forcedError { throw err }
-        // Trivial reversible transform: prepend a 1-byte magic tag + XOR with 0xFF.
         var out = Data([0xFE])
         out.append(contentsOf: data.map { $0 ^ 0xFF })
         return out

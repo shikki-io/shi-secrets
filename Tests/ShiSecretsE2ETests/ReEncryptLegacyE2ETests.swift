@@ -1,7 +1,3 @@
-// ReEncryptLegacyE2ETests: a vault holding legacy plaintext items comes out of
-// the safe re-encrypt with plaintext=0 and errors=0, and the items decrypt (R6).
-// Real broker binary against FakeVaultwardenServer.
-//
 // kagami-scope: ShiSecretsE2ETests
 
 import Foundation
@@ -9,6 +5,9 @@ import ShellKit
 import ShiSecretsClient
 import Testing
 
+/// ReEncryptLegacyE2ETests: a vault holding legacy plaintext items comes out of
+/// the safe re-encrypt with plaintext=0 and errors=0, and the items decrypt (R6).
+/// Real broker binary against FakeVaultwardenServer.
 @Suite("ReEncryptLegacyE2ETests", .serialized, .timeLimit(.minutes(4)))
 struct ReEncryptLegacyE2ETests {
 

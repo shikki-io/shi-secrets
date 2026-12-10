@@ -67,10 +67,9 @@ struct HankoShellTests {
     func mcpNeedsToken() async throws {
         let backend = RecordingBackend()
         let server = HankoMCPServer(hanko: Hanko(backend: backend), hasAgentToken: false)
-        let reply = try #require(await server.handle(
-            #"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"hanko_get","arguments":{"uri":"shi-secret://ci/token"}}}"#
-        ))
-        #expect(reply.contains(#""isError":true"#))
+        let reply = try #require(await server.handle(try MCPRequest.getSecret(id: 1).line()))
+        let decoded = try JSONDecoder.secrets.decode(MCPReply.self, from: Data(reply.utf8))
+        #expect(decoded.result?.isError == true)
         #expect(await backend.calls.isEmpty)
     }
 
@@ -80,14 +79,12 @@ struct HankoShellTests {
         try await backend.set(name: "ci/token", value: "from-backend")
         let server = HankoMCPServer(hanko: Hanko(backend: backend), hasAgentToken: true)
 
-        let tools = try #require(await server.handle(#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#))
+        let tools = try #require(await server.handle(try MCPRequest(id: 1, method: "tools/list").line()))
         for tool in ["hanko_list", "hanko_get", "hanko_set", "hanko_delete"] { #expect(tools.contains(tool)) }
 
-        let reply = try #require(await server.handle(
-            #"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"hanko_get","arguments":{"uri":"shi-secret://ci/token"}}}"#
-        ))
+        let reply = try #require(await server.handle(try MCPRequest.getSecret(id: 2).line()))
         #expect(reply.contains("from-backend"))
-        #expect(await server.handle(#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#) == nil)
+        #expect(await server.handle(try MCPRequest(id: nil, method: "notifications/initialized").line()) == nil)
     }
 
     @Test("hankod runs the core binary beside it, under the build or the installed name")
@@ -97,4 +94,29 @@ struct HankoShellTests {
         #expect(HankoDaemon.core(beside: hankod, isExecutable: { $0 == installed.path }) == installed)
         #expect(HankoDaemon.core(beside: hankod, isExecutable: { _ in false }) == nil)
     }
+}
+
+private struct MCPRequest: Encodable {
+    struct Params: Encodable {
+        let name: String
+        let arguments: [String: String]
+    }
+
+    let jsonrpc = "2.0"
+    let id: Int?
+    let method: String
+    var params: Params?
+
+    static func getSecret(id: Int) -> MCPRequest {
+        MCPRequest(id: id, method: "tools/call", params: Params(name: "hanko_get", arguments: ["uri": "shi-secret://ci/token"]))
+    }
+
+    func line() throws -> String {
+        String(decoding: try JSONEncoder.secretsLine.encode(self), as: UTF8.self)
+    }
+}
+
+private struct MCPReply: Decodable {
+    struct Result: Decodable { let isError: Bool? }
+    let result: Result?
 }

@@ -152,9 +152,9 @@ public actor VaultwardenClient {
     /// thing is exactly the confusion that produced a plaintext vault.
     private let vaultKey = VaultSessionKey()
 
-    /// Vault-key custody for persistence (W0 — spec 7c2e9a14).
+    /// Vault-key custody for persistence.
     /// Nil in production until wireCustody(_:) is called.
-    /// BR-01: master password is never stored through this path.
+    /// master password is never stored through this path.
     private var custody: (any VaultKeyCustody)?
 
     // MARK: - Lock reason / custody backend (spec 7c2e9a14 W4, BR-07, BR-08)
@@ -163,7 +163,7 @@ public actor VaultwardenClient {
     /// Set by the lock/restore path; cleared on successful unlock.
     private var _lockReason: String?
 
-    /// The active custody backend description (BR-07). Nil when locked.
+    /// The active custody backend description. Nil when locked.
     public var custodyBackend: String? {
         get async {
             guard await vaultKey.isUnlocked else { return nil }
@@ -180,8 +180,8 @@ public actor VaultwardenClient {
         _lockReason = reason
     }
 
-    /// Inject a custody backend. Called by DryRunBootstrap (W0) and
-    /// production Bootstrap (W1). Safe to call before or after unlock.
+    /// Inject a custody backend. Called by DryRunBootstrap and
+    /// production Bootstrap. Safe to call before or after unlock.
     public func wireCustody(_ custody: any VaultKeyCustody) {
         self.custody = custody
     }
@@ -189,7 +189,7 @@ public actor VaultwardenClient {
     /// Try to restore the vault key from the custody backend.
     /// Returns silently if no key is stored. Throws on I/O or malformed data.
     /// Called during broker startup so a rebooted machine can skip the
-    /// master-password prompt (BR-04).
+    /// master-password prompt.
     public func restoreFromCustody() async throws {
         guard let c = custody else { return }
         guard let keys = try await c.load() else { return }
@@ -377,7 +377,7 @@ public actor VaultwardenClient {
 
         let tokenResponse: TokenResponse
         do {
-            tokenResponse = try JSONDecoder().decode(TokenResponse.self, from: data)
+            tokenResponse = try JSONDecoder.secrets.decode(TokenResponse.self, from: data)
         } catch {
             throw VaultwardenClientError.tokenResponseMalformed
         }
@@ -426,7 +426,7 @@ public actor VaultwardenClient {
 
         let tokenResponse: TokenResponse
         do {
-            tokenResponse = try JSONDecoder().decode(TokenResponse.self, from: data)
+            tokenResponse = try JSONDecoder.secrets.decode(TokenResponse.self, from: data)
         } catch {
             throw VaultwardenClientError.tokenResponseMalformed
         }
@@ -546,13 +546,11 @@ public actor VaultwardenClient {
             parameters: parameters, protectedKey: protectedKey
         )
         await vaultKey.unlock(with: keys)
-        // BR-04: persist the derived key for cross-restart restoration.
-        // Non-fatal: if the custody store fails, the vault stays unlocked
-        // in memory only (better than refusing the unlock entirely).
-        if let c = custody {
-            try? await c.store(keys)
+        do {
+            try await custody?.store(keys)
+        } catch {
+            BrokerWarning.emit("unlocked in memory only, the custody store refused the key: \(error)")
         }
-        // Clear lock reason on successful unlock (BR-07/BR-08).
         _lockReason = nil
     }
 
@@ -563,23 +561,24 @@ public actor VaultwardenClient {
         await vaultKey.unlock(with: keys)
     }
 
-    /// Drop the vault key from memory AND from the custody store (BR-06).
+    /// Drop the vault key from memory AND from the custody store.
     /// Called by `vault.lock` wire verb and `shi secrets lock`.
     /// The access token survives; the data does not open.
     public func lockVault() async {
         await vaultKey.lock()
-        if let c = custody {
-            try? await c.clear()
+        do {
+            try await custody?.clear()
+        } catch {
+            BrokerWarning.emit("the vault key was dropped from memory but NOT from the custody store: \(error)")
         }
     }
 
-    /// Drop the vault key from memory ONLY — custody store is preserved (BR-03).
+    /// Drop the vault key from memory ONLY — custody store is preserved.
     /// Called by the device-lock path so that unlock can restore the key
-    /// from the custody file without a master-password prompt (BR-04).
+    /// from the custody file without a master-password prompt.
     /// The access token survives; the data does not open.
     public func lockVaultMemoryOnly() async {
         await vaultKey.lock()
-        // custody store intentionally NOT cleared — BR-04 restore requires it.
     }
 
     // MARK: - fetchSecret(id:)
@@ -607,7 +606,7 @@ public actor VaultwardenClient {
 
         let cipher: CipherResponse
         do {
-            cipher = try JSONDecoder().decode(CipherResponse.self, from: data)
+            cipher = try JSONDecoder.secrets.decode(CipherResponse.self, from: data)
         } catch {
             throw VaultwardenClientError.cipherResponseMalformed
         }
@@ -688,7 +687,7 @@ public actor VaultwardenClient {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
 
         let payload = CipherCreateRequest(encryptedName: encName, encryptedValue: encValue)
-        request.httpBody = try JSONEncoder().encode(payload)
+        request.httpBody = try JSONEncoder.secrets.encode(payload)
 
         let (data, response) = try await performRequest(request)
         guard let httpResponse = response as? HTTPURLResponse else {
@@ -699,7 +698,7 @@ public actor VaultwardenClient {
         }
 
         struct CreateResponse: Decodable { let id: String }
-        guard let created = try? JSONDecoder().decode(CreateResponse.self, from: data) else {
+        guard let created = try? JSONDecoder.secrets.decode(CreateResponse.self, from: data) else {
             throw VaultwardenClientError.cipherResponseMalformed
         }
         return created.id
@@ -747,7 +746,7 @@ public actor VaultwardenClient {
             struct Item: Decodable { let id: String; let name: String }
             let data: [Item]
         }
-        guard let list = try? JSONDecoder().decode(ListResponse.self, from: data) else {
+        guard let list = try? JSONDecoder.secrets.decode(ListResponse.self, from: data) else {
             throw VaultwardenClientError.cipherResponseMalformed
         }
         // The NAME is an encrypted field too. Returning it raw printed
@@ -792,7 +791,7 @@ public actor VaultwardenClient {
             struct Item: Decodable { let id: String; let name: String }
             let data: [Item]
         }
-        guard let list = try? JSONDecoder().decode(ListResponse.self, from: data) else {
+        guard let list = try? JSONDecoder.secrets.decode(ListResponse.self, from: data) else {
             throw VaultwardenClientError.cipherResponseMalformed
         }
 
@@ -854,7 +853,7 @@ public actor VaultwardenClient {
             struct Item: Decodable { let id: String; let name: String; let notes: String? }
             let data: [Item]
         }
-        guard let list = try? JSONDecoder().decode(ListResponse.self, from: listData) else {
+        guard let list = try? JSONDecoder.secrets.decode(ListResponse.self, from: listData) else {
             throw VaultwardenClientError.cipherResponseMalformed
         }
 
@@ -887,7 +886,7 @@ public actor VaultwardenClient {
         request.httpMethod = "PUT"
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONEncoder().encode(
+        request.httpBody = try JSONEncoder.secrets.encode(
             CipherCreateRequest(encryptedName: name, encryptedValue: notes)
         )
 
@@ -1024,7 +1023,7 @@ extension VaultwardenClient {
             throw VaultwardenClientError.fetchSecretFailed(httpStatus: (response as? HTTPURLResponse)?.statusCode ?? 0)
         }
         struct CipherList: Decodable { let data: [JSONValue] }
-        guard let list = try? JSONDecoder().decode(CipherList.self, from: data) else {
+        guard let list = try? JSONDecoder.secrets.decode(CipherList.self, from: data) else {
             throw VaultwardenClientError.cipherResponseMalformed
         }
         return try list.data.map { item in
@@ -1144,7 +1143,7 @@ extension VaultwardenClient {
         ]
         var (data, status) = try await postToken(form)
         if status == 400,
-           let challenge = try? JSONDecoder().decode(SecondFactorChallenge.self, from: data),
+           let challenge = try? JSONDecoder.secrets.decode(SecondFactorChallenge.self, from: data),
            !challenge.providers.isEmpty {
             let offersAuthenticator = challenge.providers.contains {
                 $0 == .string(Self.authenticatorProvider) || $0 == .int(0)
@@ -1167,7 +1166,7 @@ extension VaultwardenClient {
                 )
             )
         }
-        guard let grant = try? JSONDecoder().decode(PasswordGrantResponse.self, from: data) else {
+        guard let grant = try? JSONDecoder.secrets.decode(PasswordGrantResponse.self, from: data) else {
             throw UnlockStepError(step: .login, reason: "the server's answer was not a token")
         }
         await sessionCache.setToken(

@@ -4,9 +4,8 @@ import Foundation
 import Testing
 @testable import ShiSecretsKit
 
-// AgentRBACTests: agents get scoped, short-lived, revocable access, and a
-// request with no token is refused when the broker enforces RBAC (default deny).
-
+/// AgentRBACTests: agents get scoped, short-lived, revocable access, and a
+/// request with no token is refused when the broker enforces RBAC (default deny).
 @Suite("Agent RBAC")
 struct AgentRBACTests {
 
@@ -77,7 +76,7 @@ struct AgentRBACTests {
         let url = try TestScratch.forPackage().makeScratchDir(scope: "agent-rbac-revoke").appending(component: "agents.json")
         let reg = registry(box, url: url)
         let issued = try await reg.add(name: "ci-bot", scopes: ["ovh/*"], ttl: 600)
-        #expect(await reg.revoke(name: "ci-bot"))
+        #expect(try await reg.revoke(name: "ci-bot"))
 
         let reopened = registry(box, url: url)
         let decision = await reopened.authorize(token: issued.token, verb: "secret.get", secretName: "ovh/a", mode: .enforce)

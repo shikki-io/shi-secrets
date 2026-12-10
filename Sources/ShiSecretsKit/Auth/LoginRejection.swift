@@ -30,7 +30,7 @@ enum LoginRejection {
     static func reason(body: Data, status: Int, server: String, redacting secrets: [String]) -> String {
         let said: String?
         do {
-            said = try JSONDecoder().decode(Body.self, from: body).reasons.compactMap { $0 }.first { !$0.isEmpty }
+            said = try JSONDecoder.secrets.decode(Body.self, from: body).reasons.compactMap { $0 }.first { !$0.isEmpty }
         } catch {
             said = nil
         }

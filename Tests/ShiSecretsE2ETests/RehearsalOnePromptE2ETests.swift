@@ -1,7 +1,3 @@
-// The rehearsal asks for the master password once, logs in with it, and says
-// which step failed. Runs the real command in-process against the fake server so
-// the prompt can be counted.
-//
 // kagami-scope: ShiSecretsE2ETests
 
 import CoreKit
@@ -10,6 +6,9 @@ import ShiSecretsKit
 import Testing
 @testable import ShiSecretsBrokerd
 
+/// The rehearsal asks for the master password once, logs in with it, and says
+/// which step failed. Runs the real command in-process against the fake server so
+/// the prompt can be counted.
 @Suite("Rehearsal: one prompt, named steps", .serialized, .timeLimit(.minutes(4)))
 struct RehearsalOnePromptE2ETests {
 

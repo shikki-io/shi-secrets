@@ -1,6 +1,3 @@
-// HankoCutoverTests: the move from the legacy launchd job to hankod, against a
-// scratch home and a recording launchctl. launchd itself is never touched.
-//
 // kagami-scope: ShiSecretsE2ETests
 
 import CoreKit
@@ -9,6 +6,8 @@ import Foundation
 import ShiSecrets
 import Testing
 
+/// HankoCutoverTests: the move from the legacy launchd job to hankod, against a
+/// scratch home and a recording launchctl. launchd itself is never touched.
 @Suite("hanko cut-over")
 struct HankoCutoverTests {
 

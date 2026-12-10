@@ -4,9 +4,8 @@ import Foundation
 import Testing
 @testable import ShiSecretsKit
 
-// SafeReencryptTests: the re-encrypt is backed up, dry-runnable and reversible.
-// Every vault here is an in-memory double; no real vault, Keychain or Touch ID.
-
+/// SafeReencryptTests: the re-encrypt is backed up, dry-runnable and reversible.
+/// Every vault here is an in-memory double; no real vault, Keychain or Touch ID.
 private actor FlakyVault: CipherVault {
     private let inner: InMemoryCipherVault
     private let failPutOn: String?
@@ -152,7 +151,7 @@ struct SafeReencryptTests {
 
     @Test("a cipher that cannot be encrypted stops the run before any write or backup")
     func preflightRefuses() async throws {
-        let bad = RawCipher(id: "x", json: Data(#"{"id":"x","type":1}"#.utf8))
+        let bad = RawCipher(id: "x", json: try JSONEncoder.secrets.encode(JSONValue.object(["id": .string("x"), "type": .int(1)])))
         let vault = FlakyVault([bad, cipher("p1", name: "n")])
         let url = try backupURL("safe-reencrypt-pre")
 

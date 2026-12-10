@@ -49,7 +49,7 @@ public struct HankoMCPServer: Sendable {
 
     /// The reply line, or nil for a notification or an unreadable line.
     public func handle(_ line: String) async -> String? {
-        guard case let .object(request)? = try? JSONDecoder().decode(JSONValue.self, from: Data(line.utf8)),
+        guard case let .object(request)? = try? JSONDecoder.secrets.decode(JSONValue.self, from: Data(line.utf8)),
               let id = request["id"],
               case let .string(method)? = request["method"] else { return nil }
         switch method {
@@ -132,8 +132,7 @@ public struct HankoMCPServer: Sendable {
     }
 
     private func encode(_ message: [String: JSONValue]) -> String? {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        let encoder = JSONEncoder.secretsLine
         guard let data = try? encoder.encode(JSONValue.object(message)) else { return nil }
         return String(data: data, encoding: .utf8)
     }

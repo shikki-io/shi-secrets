@@ -1,11 +1,3 @@
-// BrokerRestartAfterTermE2ETests: a SIGTERM that launchd did not send does not
-// leave the broker dead (R3). Real launchd, real broker binary: the job is
-// bootstrapped under a throwaway label with KeepAlive=true, killed by this
-// process, and must come back with a new pid within the throttle, with the stop
-// and its sender in the log.
-//
-// The live io.shikki.secrets-brokerd job is never touched.
-//
 // kagami-scope: ShiSecretsE2ETests
 
 #if os(macOS)
@@ -14,6 +6,13 @@ import Foundation
 import ShellKit
 import Testing
 
+/// BrokerRestartAfterTermE2ETests: a SIGTERM that launchd did not send does not
+/// leave the broker dead (R3). Real launchd, real broker binary: the job is
+/// bootstrapped under a throwaway label with KeepAlive=true, killed by this
+/// process, and must come back with a new pid within the throttle, with the stop
+/// and its sender in the log.
+///
+/// The live io.shikki.secrets-brokerd job is never touched.
 @Suite("BrokerRestartAfterTermE2ETests", .serialized, .timeLimit(.minutes(4)))
 struct BrokerRestartAfterTermE2ETests {
 

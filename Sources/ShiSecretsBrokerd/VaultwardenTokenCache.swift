@@ -40,16 +40,16 @@ actor VaultwardenTokenCache {
     ///
     /// One-time carry-over (readToken()): migrates from every prior service in
     /// order of recency, writes to canonical, deletes the old item.
-    ///   1. io.shikki.vault / access-token          (W4 — this spec, prior commit)
+    ///   1. io.shikki.vault / access-token
     ///   2. io.shikki.vault.token / client-credentials-access-token  (legacy)
     let keychainService = "io.shikki.vault-key"
     let keychainAccount = "access-token"
 
     /// Legacy coordinate set 1 — W4 canonical (introduced and now superseded).
-    private let legacyService1 = "io.shikki.vault"
+    private let legacyService1 = KeychainVaultCredentials.service
     private let legacyAccount1 = "access-token"
 
-    /// Legacy coordinate set 2 — original (pre-W4).
+    /// Legacy coordinate set 2 — original.
     private let legacyService2 = "io.shikki.vault.token"
     private let legacyAccount2 = "client-credentials-access-token"
 
@@ -117,19 +117,21 @@ actor VaultwardenTokenCache {
         var data: Data?
         data = try await store.read(service: keychainService, account: keychainAccount)
         if data == nil {
-            // One-time carry-over: try legacy services in order of recency,
-            // copy first found item to canonical location, delete old entry.
             let legacyPairs: [(service: String, account: String)] = [
-                (legacyService1, legacyAccount1),  // io.shikki.vault / access-token (W4)
-                (legacyService2, legacyAccount2),  // io.shikki.vault.token / client-credentials-access-token
+                (legacyService1, legacyAccount1),
+                (legacyService2, legacyAccount2),
             ]
             for pair in legacyPairs {
                 if let legacyData = try? await store.read(
                     service: pair.service, account: pair.account
                 ) {
                     logger.info("[token-cache] migrating token from \(pair.service)/\(pair.account) → \(keychainService)/\(keychainAccount)")
-                    try? await store.write(legacyData, service: keychainService, account: keychainAccount)
-                    try? await store.delete(service: pair.service, account: pair.account)
+                    do {
+                        try await store.write(legacyData, service: keychainService, account: keychainAccount)
+                        try await store.delete(service: pair.service, account: pair.account)
+                    } catch {
+                        BrokerWarning.emit("token cache not migrated, the old entry is kept: \(error)")
+                    }
                     data = legacyData
                     break
                 }
@@ -221,8 +223,7 @@ actor VaultwardenTokenCache {
         guard let data = try? Data(contentsOf: URL(fileURLWithPath: backoffFilePath)) else {
             return nil
         }
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
+        let decoder = JSONDecoder.secretsISO8601
         if let entry = try? decoder.decode(BackoffEntry.self, from: data) {
             return entry
         }
@@ -239,8 +240,7 @@ actor VaultwardenTokenCache {
     /// 2. The rename is atomic — no partial file visible on crash.
     /// 3. Orphaned temp files have mode 600, not umask-default 644.
     func writeBackoff(_ entry: BackoffEntry) async throws {
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
+        let encoder = JSONEncoder.secretsISO8601
         encoder.outputFormatting = .prettyPrinted
         let data = try encoder.encode(entry)
 

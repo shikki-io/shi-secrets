@@ -1,23 +1,6 @@
 import Crypto
 import Foundation
 
-// SafeReencrypt: re-encrypting a live vault with a backup, a dry run and a rollback.
-//
-// The plain re-encrypt rewrites every plaintext cipher in place
-// and has no way back. This wraps it:
-//
-//   1. back up every cipher, encrypted with a key derived from the vault key;
-//   2. verify the backup by decrypting it and comparing digests, then restore it
-//      into an in-memory COPY of the vault and compare again;
-//   3. dry run: count what would change, and what is expected to fail (0);
-//   4. apply: rewrite plaintext ciphers, then check that every rewritten cipher
-//      decrypts back to what it was and that no other cipher moved; on any
-//      mismatch or write error, restore every written cipher from the backup and
-//      verify the restore.
-//
-// Nothing here prints or returns a secret or an item name. Ciphers are named by
-// an opaque id: the first 8 hex chars of sha256(cipher id).
-
 // MARK: - Vault seam
 
 /// One cipher exactly as the server returned it.
@@ -31,7 +14,7 @@ public struct RawCipher: Sendable, Equatable {
     }
 
     var object: [String: JSONValue]? {
-        guard case let .object(fields)? = try? JSONDecoder().decode(JSONValue.self, from: json) else { return nil }
+        guard case let .object(fields)? = try? JSONDecoder.secrets.decode(JSONValue.self, from: json) else { return nil }
         return fields
     }
 
@@ -45,8 +28,7 @@ public struct RawCipher: Sendable, Equatable {
 
     /// The JSON with keys sorted, so a re-serialisation compares equal.
     static func canonical(_ fields: [String: JSONValue]) throws -> Data {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys]
+        let encoder = JSONEncoder.secretsSorted
         return try encoder.encode(JSONValue.object(fields))
     }
 
@@ -130,8 +112,7 @@ public enum VaultBackup {
     }
 
     public static func seal(_ ciphers: [RawCipher], keys: SymmetricKeyPair, at date: Date = Date()) throws -> Data {
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
+        let encoder = JSONEncoder.secretsISO8601
         let plain = try encoder.encode(Payload(createdAt: date, items: ciphers.map { .init(id: $0.id, json: $0.json) }))
         let box = try AES.GCM.seal(plain, using: key(from: keys))
         guard let combined = box.combined else { throw VaultBackupError.badFormat }
@@ -147,8 +128,7 @@ public enum VaultBackup {
         } catch {
             throw VaultBackupError.decryptFailed
         }
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
+        let decoder = JSONDecoder.secretsISO8601
         guard let payload = try? decoder.decode(Payload.self, from: plain) else { throw VaultBackupError.badFormat }
         return payload.items.map { RawCipher(id: $0.id, json: $0.json) }
     }
@@ -297,7 +277,6 @@ public struct SafeReencrypt: Sendable {
         let before = Self.counts(originals)
         let plaintext = originals.filter { !EncString.looksEncrypted($0.name ?? "") }
 
-        // 1. Preflight: every cipher must be encryptable before anything is written.
         var prepared: [(original: RawCipher, rewritten: RawCipher)] = []
         var expected: [String: String] = [:]
         for cipher in plaintext {
@@ -308,26 +287,22 @@ public struct SafeReencrypt: Sendable {
         }
         if !expected.isEmpty { throw SafeReencryptError.expectedFailures(expected.count) }
 
-        // 2. Encrypted backup, written 0600.
         let sealed = try VaultBackup.seal(originals, keys: keys)
         try FileManager.default.createDirectory(at: backupURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         try sealed.write(to: backupURL, options: .atomic)
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: backupURL.path)
 
-        // 3. Verify: read the file back, decrypt, compare digests.
         let reread: [RawCipher]
         do { reread = try VaultBackup.open(try Data(contentsOf: backupURL), keys: keys) }
         catch { throw SafeReencryptError.backupVerificationFailed(String(describing: error)) }
         guard Self.sameDigests(reread, originals) else { throw SafeReencryptError.backupVerificationFailed("digests differ") }
 
-        // 4. Restore test on a copy: an empty vault restored from the backup must equal the original.
         let copy = InMemoryCipherVault()
         for cipher in reread { try await copy.putRaw(cipher) }
         guard Self.sameDigests(try await copy.listRaw(), originals) else {
             throw SafeReencryptError.backupVerificationFailed("restore into a copy differs")
         }
 
-        // 5. Rewrite.
         var failures: [String: String] = [:]
         var written: [RawCipher] = []
         for pair in prepared {
@@ -340,10 +315,8 @@ public struct SafeReencrypt: Sendable {
             }
         }
 
-        // 6. Verify what was written, and that nothing else moved.
         if failures.isEmpty { failures = try await verifyAfterWrite(prepared: prepared, originals: originals) }
 
-        // 7. Roll back on any problem.
         if !failures.isEmpty {
             var rollbackFailures = failures
             let toRestore = written + prepared.map(\.original).filter { o in !written.contains { $0.id == o.id } }
