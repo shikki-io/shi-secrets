@@ -50,7 +50,7 @@ public actor ProductionBrokerClient: BrokerClient {
     }
 
     /// The newest audit rows (owner only).
-    public func auditRecent() async throws -> [AuditEntry] {
+    public func auditRecent() async throws(BrokerClientError) -> [AuditEntry] {
         let result = try await call(method: "audit.recent", params: BrokerWire.NoParams())
         return try decodeResult(result, as: BrokerWire.AuditEntries.self).rows.map {
             AuditEntry(secretName: $0.secretName, allow: $0.allow, reason: $0.reason)
@@ -59,25 +59,20 @@ public actor ProductionBrokerClient: BrokerClient {
 
     /// Revokes an agent identity (owner only). False when no live identity has that name.
     @discardableResult
-    public func revokeAgent(name: String) async throws -> Bool {
+    public func revokeAgent(name: String) async throws(BrokerClientError) -> Bool {
         let result = try await call(method: "agent.revoke", params: BrokerWire.NameParams(name: name))
         return try decodeResult(result, as: BrokerWire.Revocation.self).revoked
     }
 
     /// Read-only vault counts (vault.audit).
-    public func vaultAudit() async throws -> VaultAuditReport {
+    public func vaultAudit() async throws(BrokerClientError) -> VaultAuditReport {
         let result = try await call(method: "vault.audit", params: BrokerWire.NoParams())
-        let data = try JSONEncoder.secrets.encode(result)
-        do {
-            return try JSONDecoder.secrets.decode(VaultAuditReport.self, from: data)
-        } catch {
-            throw BrokerClientError.wireDecodeFailed("vault.audit expected a VaultAuditReport: \(error)")
-        }
+        return try decodeResult(result, as: VaultAuditReport.self)
     }
 
     // MARK: - secret.*
 
-    public func get(name: String) async throws -> String {
+    public func get(name: String) async throws(BrokerClientError) -> String {
         let result = try await call(method: "secret.get", params: BrokerWire.NameParams(name: name))
         guard case let .string(value) = result else {
             throw BrokerClientError.wireDecodeFailed("secret.get expected string, got \(result)")
@@ -85,20 +80,20 @@ public actor ProductionBrokerClient: BrokerClient {
         return value
     }
 
-    public func list(filter: String?) async throws -> [VaultEntryRef] {
+    public func list(filter: String?) async throws(BrokerClientError) -> [VaultEntryRef] {
         let result = try await call(method: "secret.list", params: BrokerWire.ListParams(filter: filter))
         return try decodeResult(result, as: [VaultEntryRef].self)
     }
 
-    public func set(name: String, value: String) async throws {
+    public func set(name: String, value: String) async throws(BrokerClientError) {
         _ = try await call(method: "secret.set", params: BrokerWire.SetSecretParams(name: name, value: value))
     }
 
-    public func delete(name: String) async throws {
+    public func delete(name: String) async throws(BrokerClientError) {
         _ = try await call(method: "secret.delete", params: BrokerWire.NameParams(name: name))
     }
 
-    public func rotate(name: String) async throws -> RotationResult {
+    public func rotate(name: String) async throws(BrokerClientError) -> RotationResult {
         let params: JSONValue = .object(["name": .string(name)])
         let result = try await call(method: "secret.rotate", params: params)
         return try decodeResult(result, as: RotationResult.self)
@@ -106,17 +101,17 @@ public actor ProductionBrokerClient: BrokerClient {
 
     // MARK: - token.*
 
-    public func revoke(jti: String) async throws {
+    public func revoke(jti: String) async throws(BrokerClientError) {
         _ = try await call(method: "token.revoke", params: BrokerWire.TokenIDParams(jti: jti))
     }
 
-    public func revokeAllBots(dryRun: Bool, force: Bool) async throws -> RevokeAllBotsResult {
+    public func revokeAllBots(dryRun: Bool, force: Bool) async throws(BrokerClientError) -> RevokeAllBotsResult {
         let params = BrokerWire.RevokeAllBotsParams(dryRun: dryRun, force: force)
         let result = try await call(method: "token.revokeAllBots", params: params)
         return try decodeResult(result, as: RevokeAllBotsResult.self)
     }
 
-    public func revokeAllBotsSigned(_ signed: SignedAdminAction) async throws -> RevokeAllBotsResult {
+    public func revokeAllBotsSigned(_ signed: SignedAdminAction) async throws(BrokerClientError) -> RevokeAllBotsResult {
         let params = BrokerWire.SignedActionParams(signed: signed)
         let result = try await call(method: "token.revokeAllBotsSigned", params: params)
         return try decodeResult(result, as: RevokeAllBotsResult.self)
@@ -124,41 +119,41 @@ public actor ProductionBrokerClient: BrokerClient {
 
     // MARK: - audit.*
 
-    public func blastRadius(jti: String) async throws -> BlastRadiusReport {
+    public func blastRadius(jti: String) async throws(BrokerClientError) -> BlastRadiusReport {
         let params = BrokerWire.TokenIDParams(jti: jti)
         let result = try await call(method: "audit.blastRadius", params: params)
         return try decodeResult(result, as: BlastRadiusReport.self)
     }
 
-    public func recentAudit(hours: Int) async throws -> [AuditRow] {
+    public func recentAudit(hours: Int) async throws(BrokerClientError) -> [AuditRow] {
         let params = BrokerWire.RecentAuditParams(hours: hours)
         let result = try await call(method: "audit.recent", params: params)
         guard case let .array(items) = result else {
             throw BrokerClientError.wireDecodeFailed("audit.recent expected array")
         }
-        return try items.map { try decodeResult($0, as: AuditRow.self) }
+        return try items.map { item throws(BrokerClientError) in try decodeResult(item, as: AuditRow.self) }
     }
 
-    public func seamsRows() async throws -> [SeamsWriter.Row] {
+    public func seamsRows() async throws(BrokerClientError) -> [SeamsWriter.Row] {
         let result = try await call(method: "audit.seams", params: BrokerWire.NoParams())
         guard case let .array(items) = result else {
             throw BrokerClientError.wireDecodeFailed("audit.seams expected array")
         }
-        return try items.map { try decodeResult($0, as: SeamsWriter.Row.self) }
+        return try items.map { item throws(BrokerClientError) in try decodeResult(item, as: SeamsWriter.Row.self) }
     }
 
     // MARK: - vault.* (feat/vault-unlock-2026-11-01)
 
     /// Send vault.unlock to the broker. The master password travels over the
     /// 0600 Unix socket — local process-to-process only, never over the network.
-    public func vaultUnlock(masterPassword: String, email: String) async throws {
+    public func vaultUnlock(masterPassword: String, email: String) async throws(BrokerClientError) {
         let params = BrokerWire.UnlockParams(masterPassword: masterPassword, email: email)
         _ = try await call(method: "vault.unlock", params: params)
     }
 
     /// Query locked/unlocked state from the broker (vault.status).
     /// returns locked flag plus optional reason and backend.
-    public func vaultStatus() async throws -> VaultStatus {
+    public func vaultStatus() async throws(BrokerClientError) -> VaultStatus {
         let result = try await call(method: "vault.status", params: BrokerWire.NoParams())
         let status = try decodeResult(result, as: BrokerWire.Status.self)
         return VaultStatus(
@@ -168,17 +163,17 @@ public actor ProductionBrokerClient: BrokerClient {
     }
 
     /// Drop the vault key from memory and custody store (vault.lock).
-    public func vaultLock() async throws {
+    public func vaultLock() async throws(BrokerClientError) {
         _ = try await call(method: "vault.lock", params: BrokerWire.NoParams())
     }
 
     /// Fire a simulated device-lock event (--dry-run only). spec 7c2e9a14 W2.
-    public func simulateDeviceLock() async throws {
+    public func simulateDeviceLock() async throws(BrokerClientError) {
         _ = try await call(method: "vault.simulate.device_lock", params: BrokerWire.NoParams())
     }
 
     /// Fire a simulated device-unlock event (--dry-run only). spec 7c2e9a14 W2.
-    public func simulateDeviceUnlock() async throws {
+    public func simulateDeviceUnlock() async throws(BrokerClientError) {
         _ = try await call(method: "vault.simulate.device_unlock", params: BrokerWire.NoParams())
     }
 
@@ -186,27 +181,27 @@ public actor ProductionBrokerClient: BrokerClient {
     ///
     /// Always the safe path: encrypted backup, verification, rollback on failure.
     /// `count` is the number of ciphers rewritten; `failures` is keyed by opaque id.
-    public func vaultReencrypt() async throws -> VaultReencryptResult {
+    public func vaultReencrypt() async throws(BrokerClientError) -> VaultReencryptResult {
         let report = try await vaultReencryptSafe(apply: true)
         return VaultReencryptResult(count: report.reencrypted, failures: report.failures)
     }
 
     /// Safe re-encrypt. `apply == false` is a dry run: counts only.
-    public func vaultReencryptSafe(apply: Bool) async throws -> SafeReencryptReport {
+    public func vaultReencryptSafe(apply: Bool) async throws(BrokerClientError) -> SafeReencryptReport {
         let result = try await call(method: "vault.reencrypt", params: BrokerWire.ReencryptParams(mode: apply ? .apply : .dryRun))
-        let data = try JSONEncoder.secrets.encode(result)
-        do {
-            return try JSONDecoder.secrets.decode(SafeReencryptReport.self, from: data)
-        } catch {
-            throw BrokerClientError.wireDecodeFailed("vault.reencrypt expected a SafeReencryptReport: \(error)")
-        }
+        return try decodeResult(result, as: SafeReencryptReport.self)
     }
 
     // MARK: - Internals
 
-    private func call(method: String, params payload: some Encodable) async throws -> JSONValue {
+    private func call(method: String, params payload: some Encodable) async throws(BrokerClientError) -> JSONValue {
         let id = UUID().uuidString
-        var params = try JSONValue(encoding: payload)
+        var params: JSONValue
+        do {
+            params = try JSONValue(encoding: payload)
+        } catch {
+            throw BrokerClientError.wireDecodeFailed("could not encode the \(method) parameters: \(error)")
+        }
         if let agentToken, !agentToken.isEmpty, method.hasPrefix("secret.") || method.hasPrefix("agent.") || method == "audit.recent",
            case var .object(object) = params {
             object["agent_token"] = .string(agentToken)
@@ -230,7 +225,7 @@ public actor ProductionBrokerClient: BrokerClient {
         return result
     }
 
-    private func decodeResult<T: Decodable>(_ value: JSONValue, as type: T.Type) throws -> T {
+    private func decodeResult<T: Decodable>(_ value: JSONValue, as type: T.Type) throws(BrokerClientError) -> T {
         do {
             return try value.decoded(as: type)
         } catch {

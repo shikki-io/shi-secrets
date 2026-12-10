@@ -16,45 +16,45 @@ import ShiSecretsKit
 /// All methods are async — production impl performs blocking socket IO
 /// on a private actor; test impls return canned data immediately.
 public protocol BrokerClient: Sendable {
-    func get(name: String) async throws -> String
-    func list(filter: String?) async throws -> [VaultEntryRef]
-    func set(name: String, value: String) async throws
+    func get(name: String) async throws(BrokerClientError) -> String
+    func list(filter: String?) async throws(BrokerClientError) -> [VaultEntryRef]
+    func set(name: String, value: String) async throws(BrokerClientError)
     /// Remove a vault entry by name. Idempotent (no error if name does not exist).
     /// Wire method: `secret.delete` (dispatched by `BrokerWireDispatcher` since W3).
-    func delete(name: String) async throws
+    func delete(name: String) async throws(BrokerClientError)
     /// Rotate the value of a vault entry in-place.
     /// Wire method: `secret.rotate` — Phase 0.5, not yet dispatched by the broker.
     /// `ProductionBrokerClient.rotate` throws `.methodNotImplemented` until Phase 0.5 ships.
-    func rotate(name: String) async throws -> RotationResult
-    func revoke(jti: String) async throws
-    func revokeAllBots(dryRun: Bool, force: Bool) async throws -> RevokeAllBotsResult
+    func rotate(name: String) async throws(BrokerClientError) -> RotationResult
+    func revoke(jti: String) async throws(BrokerClientError)
+    func revokeAllBots(dryRun: Bool, force: Bool) async throws(BrokerClientError) -> RevokeAllBotsResult
     /// Item #9 — passkey-signed `revokeAllBots` variant.
-    func revokeAllBotsSigned(_ signed: SignedAdminAction) async throws -> RevokeAllBotsResult
-    func blastRadius(jti: String) async throws -> BlastRadiusReport
-    func recentAudit(hours: Int) async throws -> [AuditRow]
-    func seamsRows() async throws -> [SeamsWriter.Row]
+    func revokeAllBotsSigned(_ signed: SignedAdminAction) async throws(BrokerClientError) -> RevokeAllBotsResult
+    func blastRadius(jti: String) async throws(BrokerClientError) -> BlastRadiusReport
+    func recentAudit(hours: Int) async throws(BrokerClientError) -> [AuditRow]
+    func seamsRows() async throws(BrokerClientError) -> [SeamsWriter.Row]
 
     // MARK: - vault.* (feat/vault-unlock-2026-11-01 + spec 7c2e9a14 W0)
     /// Derive the vault session key from the master password. Never stored.
-    func vaultUnlock(masterPassword: String, email: String) async throws
+    func vaultUnlock(masterPassword: String, email: String) async throws(BrokerClientError)
     /// Query the daemon's locked/unlocked state (no secret material returned).
-    func vaultStatus() async throws -> VaultStatus
+    func vaultStatus() async throws(BrokerClientError) -> VaultStatus
     /// Drop the vault key from memory and custody store.
-    func vaultLock() async throws
+    func vaultLock() async throws(BrokerClientError)
 
     // MARK: - Simulation (spec 7c2e9a14 W2, --dry-run / test only)
 
     /// Fire a simulated screen-lock event. Only works against a --dry-run broker.
     /// In production the daemon returns a "denied" error.
-    func simulateDeviceLock() async throws
+    func simulateDeviceLock() async throws(BrokerClientError)
     /// Fire a simulated screen-unlock event. Only works against a --dry-run broker.
-    func simulateDeviceUnlock() async throws
+    func simulateDeviceUnlock() async throws(BrokerClientError)
 
     // MARK: - Re-encryption (spec 7c2e9a14 W4, BR-10)
 
     /// List plaintext vault entries and return their count.
     /// Does not re-encrypt values — flags them for operator rotation.
-    func vaultReencrypt() async throws -> VaultReencryptResult
+    func vaultReencrypt() async throws(BrokerClientError) -> VaultReencryptResult
 }
 
 /// Result from vault.status. True means locked; data operations will fail.
@@ -134,7 +134,7 @@ public struct BlastRadiusReport: Sendable, Equatable, Codable {
 
 // MARK: - Errors
 
-public enum BrokerClientError: Swift.Error, Sendable, Equatable {
+public enum BrokerClientError: LocalizedError, Sendable, Equatable {
     /// Could not connect to the broker socket.
     case socketUnavailable(path: String, errno: Int32)
     /// Broker returned a JSON-RPC error.
@@ -153,6 +153,18 @@ public enum BrokerClientError: Swift.Error, Sendable, Equatable {
     /// The vault is logged out or locked: an expected state with a named
     /// reason and the command that fixes it (never an internal error).
     case vaultAuthRequired(VaultAuthRequired)
+
+    public var errorDescription: String? {
+        switch self {
+        case let .socketUnavailable(path, code): return "cannot reach the broker at \(path) (errno \(code))"
+        case let .brokerError(code, message): return "the broker answered with an error \(code): \(message)"
+        case let .wireDecodeFailed(detail): return "unreadable exchange with the broker: \(detail)"
+        case let .methodNotImplemented(detail): return detail
+        case let .denied(reason): return "the broker refused: \(reason)"
+        case .connectionClosed: return "the broker closed the connection before answering"
+        case let .vaultAuthRequired(auth): return auth.message
+        }
+    }
 }
 
 extension BrokerClientError {
