@@ -49,6 +49,7 @@ private let shutdownCoordinator = ShutdownCoordinator()
 
 @main
 struct BrokerMain {
+    /// Installed before bootstrap so a SIGTERM while sealed is honoured and its sender recorded.
     static func main() async throws {
         nonisolated(unsafe) let stderr = FileHandle.standardError
         @Sendable func log(_ msg: String) {
@@ -68,7 +69,6 @@ struct BrokerMain {
             exit(await RehearseCopy.run(arguments: cliArgs))
         }
 
-        // WHY: installed before bootstrap so a SIGTERM while sealed is honoured and its sender recorded.
         StopSignal.install {
             Task { await shutdownCoordinator.triggerShutdown() }
         }
@@ -82,6 +82,7 @@ struct BrokerMain {
 
         // Used by BrokerDaemon init below; dev-mode constructs a no-op
         // Bootstrap (won't be exercised after the in-memory bw is wired).
+        /// Without the keychain-access-groups entitlement this is a no-op and the key stays in memory.
         let bootstrap = Bootstrap()
 
         if devArgs.enabled {
@@ -173,7 +174,6 @@ struct BrokerMain {
             let keychainCustody = AppleKeychainCustody(
                 keychain: try keychainContainer.resolve((any KeychainStore).self)
             )
-            // WHY: without the keychain-access-groups entitlement this is a no-op and the key stays in memory.
             await prod.wireCustody(keychainCustody)
             await prod.restorePersistedKey()
             #if canImport(Security) && os(macOS)

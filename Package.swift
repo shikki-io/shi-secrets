@@ -34,9 +34,7 @@ let package = Package(
         // TEST-ONLY: HTTP server for FakeVaultwardenServer in ShiSecretsE2ETests.
         // Never linked into the broker binary or any library product.
         .package(url: "https://github.com/vapor/vapor.git", from: "4.99.0"),
-        // WHY: subprocesses go through ShellKit, which owns timeouts and process groups.
         .package(url: "https://github.com/shikki-io/ShellKit.git", from: "0.4.0"),
-        // WHY: only test targets link it, for TestScratch and TestPackagePaths.
         .package(url: "https://github.com/FJ-Studios/CoreKit.git", from: "0.9.2"),
     ],
     targets: [

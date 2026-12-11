@@ -34,8 +34,8 @@ public struct ProductionSystemdCredsRunner: SystemdCredsRunner, Sendable {
         self.executor = executor
     }
 
+    /// PCR 0 and 7 bind the blob to the firmware and Secure Boot state, so a tampered boot cannot unseal it.
     public func encrypt(_ data: Data) async throws -> Data {
-        // WHY: PCR 0 and 7 bind the blob to the firmware and Secure Boot state, so a tampered boot cannot unseal it.
         let blob = try await runProcess(
             arguments: [
                 "systemd-creds", "encrypt",
