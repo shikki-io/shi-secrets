@@ -1,4 +1,5 @@
 import Testing
+import CoreKit
 @testable import ShiSecretsKit
 import Foundation
 import Crypto
@@ -35,11 +36,27 @@ import Crypto
 
 /// Intercepts HTTPS requests to "mock-vault-unlock.test".
 /// Handles token exchange, prelogin, and cipher list endpoints.
-private final class VaultUnlockMockProtocol: URLProtocol, @unchecked Sendable {
-    // Per-suite state — tests serialized by @Suite(.serialized).
-    nonisolated(unsafe) static var tokenBody: Data?
-    nonisolated(unsafe) static var preloginBody: Data?
-    nonisolated(unsafe) static var ciphersBody: Data = #"{"data":[]}"#.data(using: .utf8)!
+private struct VaultUnlockMockBodies: Sendable {
+    var token: Data?
+    var prelogin: Data?
+    var ciphers = Data(#"{"data":[]}"#.utf8)
+}
+
+private final class VaultUnlockMockProtocol: URLProtocol {
+    private static let bodies = LockedState(VaultUnlockMockBodies())
+
+    static var tokenBody: Data? {
+        get { bodies.withLock { $0.token } }
+        set { bodies.withLock { $0.token = newValue } }
+    }
+    static var preloginBody: Data? {
+        get { bodies.withLock { $0.prelogin } }
+        set { bodies.withLock { $0.prelogin = newValue } }
+    }
+    static var ciphersBody: Data {
+        get { bodies.withLock { $0.ciphers } }
+        set { bodies.withLock { $0.ciphers = newValue } }
+    }
 
     override class func canInit(with request: URLRequest) -> Bool {
         request.url?.host?.hasSuffix("mock-vault-unlock.test") == true
@@ -79,7 +96,7 @@ private final class VaultUnlockMockProtocol: URLProtocol, @unchecked Sendable {
 
 // MARK: - Fixture helpers
 
-private let fixturePassword  = "test-unlock-pw"
+private let fixturePassword  = "test-unlock-pw"  // shi-doctor: secret-scan exempt — fake fixture value
 private let fixtureEmail     = "test@mock-vault-unlock.test"
 private let fixtureIter      = 5_000   // reduced for test speed; real = 600_000
 
@@ -119,7 +136,7 @@ private func makeMockClient() throws -> VaultwardenClient {
 private func installMockResponses(protectedKey: String) {
     VaultUnlockMockProtocol.tokenBody = """
     {
-      "access_token": "mock-tok-\(UUID().uuidString)",
+      "access_token": "mock-tok-\(UUID().uuidString)",  // shi-doctor: secret-scan exempt — fake fixture value
       "expires_in": 3600,
       "token_type": "Bearer",
       "Key": "\(protectedKey)",
@@ -209,7 +226,7 @@ struct VaultUnlockReseededSessionTests {
         let vc = try makeMockClient()
 
         await #expect(throws: (any Error).self) {
-            try await vc.unlock(masterPassword: "WRONG-PASSWORD-\(UUID().uuidString)", email: fixtureEmail)
+            try await vc.unlock(masterPassword: "WRONG-PASSWORD-\(UUID().uuidString)", email: fixtureEmail)  // shi-doctor: secret-scan exempt — fake fixture value
         }
     }
 
@@ -228,5 +245,39 @@ struct VaultUnlockReseededSessionTests {
 
         let secrets = try await vc.listSecrets()
         #expect(secrets.isEmpty, "nominal connect+unlock path: empty vault")
+    }
+
+    @Test("T-URG-03: expired token is renewed by the API call itself, no unlock needed")
+    func test_urg03_expiredToken_renewedOnDemand() async throws {
+        let (protectedKey, _) = try makeFixtureProtectedKey()
+        installMockResponses(protectedKey: protectedKey)
+
+        let vc = try makeMockClient()
+        await vc.seedTokenFromCache(
+            VaultwardenClient.CachedToken(
+                accessToken: "expired-tok", expiresAt: Date(timeIntervalSinceNow: -7200)
+            )
+        )
+
+        let secrets = try await vc.listSecrets()
+        #expect(secrets.isEmpty, "listSecrets must renew the expired token, not throw notAuthenticated")
+    }
+
+    @Test("T-URG-04: a refused renewal surfaces tokenExchangeFailed, not notAuthenticated")
+    func test_urg04_refusedRenewal_isNamed() async throws {
+        VaultUnlockMockProtocol.tokenBody = nil   // mock answers HTTP 400
+        defer { VaultUnlockMockProtocol.tokenBody = nil }
+
+        let vc = try makeMockClient()
+        do {
+            _ = try await vc.listSecrets()
+            Issue.record("listSecrets must throw when the token cannot be renewed")
+        } catch let e as VaultwardenClientError {
+            guard case .tokenExchangeFailed(let status) = e else {
+                Issue.record("expected tokenExchangeFailed, got \(e)")
+                return
+            }
+            #expect(status == 400)
+        }
     }
 }
