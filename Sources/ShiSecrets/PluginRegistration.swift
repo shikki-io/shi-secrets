@@ -24,6 +24,7 @@ public struct ShiSecretsPlugin: PluginCLISurface {
         "to-env",
         "delete",
         "cutover",
+        "install",
         "rotate",
         "blast-radius",
         "revoke",
@@ -80,6 +81,9 @@ public struct ShiSecretsPlugin: PluginCLISurface {
         case "status":
             let jsonFlag = args.contains("--json")
             return try await SecretsStatusCommand(json: jsonFlag).run(brokerSocket: socketPath)
+
+        case "install":
+            return HankoInstall.runCommand(arguments: args)
 
         case "cutover":
             return await HankoCutover.runCommand(apply: args.contains("--apply"), brokerSocket: socketPath)
