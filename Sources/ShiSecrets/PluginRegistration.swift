@@ -18,6 +18,7 @@ public struct ShiSecretsPlugin: PluginCLISurface {
     public static let subVerbs: [String] = [
         "list",
         "get",
+        "issue",
         "set",
         "status",
         "secrets-to-env",
@@ -68,6 +69,9 @@ public struct ShiSecretsPlugin: PluginCLISurface {
             let jsonFlag = args.contains("--json")
             return try await SecretsGetCommand(uri: uri, ephemeral: ephemeral, value: valueFlag, json: jsonFlag)
                 .run(brokerSocket: socketPath)
+
+        case "issue":
+            return await SecretsIssueCommand.run(args: args, brokerSocket: socketPath)
 
         case "set":
             guard let arg = args.first else {

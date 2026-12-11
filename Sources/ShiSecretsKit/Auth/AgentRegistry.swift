@@ -13,7 +13,7 @@ public enum RBACMode: String, Codable, Sendable, Equatable {
 
 /// What an identity may do.
 public enum AgentRole: String, Codable, Sendable, Equatable {
-    /// `secret.get` on the identity's scopes, nothing else.
+    /// `secret.get` and `credential.github-read` on the identity's scopes, nothing else.
     case agent
     /// Every `secret.*` verb; scopes may be `**`.
     case owner
@@ -83,6 +83,9 @@ public enum AgentRegistryError: LocalizedError, Sendable, Equatable, CustomStrin
 public actor AgentRegistry {
 
     public static let tokenPrefix = "sat_"
+
+    /// The wire methods the `agent` role may call.
+    private static let agentVerbs: Set<String> = ["secret.get", GitHubReadRequest.wireMethod]
 
     private let url: URL?
     private let clock: @Sendable () -> Date
@@ -183,7 +186,7 @@ public actor AgentRegistry {
         }
         if identity.revokedAt != nil { return .deny(reason: .tokenRevoked, detail: "agent '\(identity.name)' was revoked") }
         if identity.expiresAt <= clock() { return .deny(reason: .tokenExpired, detail: "agent '\(identity.name)' token expired") }
-        if identity.role == .agent, verb != "secret.get" {
+        if identity.role == .agent, !Self.agentVerbs.contains(verb) {
             return .deny(reason: .scopeDenied, detail: "agent '\(identity.name)' may only read (\(verb) refused)")
         }
         if let secretName {
