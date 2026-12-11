@@ -54,6 +54,10 @@ public enum BWClientError: LocalizedError, Sendable, Equatable, CustomStringConv
     case notImplementedV1_1(call: String)
     /// The vault, its crypto or the network failed; `reason` is that failure's own text.
     case vault(reason: String)
+    /// The vault is locked or logged out: an expected state with a named
+    /// remedy, kept as its own case so the wire layer can still tell it from
+    /// a genuine failure.
+    case authRequired(VaultAuthRequired)
 
     public var description: String {
         switch self {
@@ -62,6 +66,7 @@ public enum BWClientError: LocalizedError, Sendable, Equatable, CustomStringConv
         case .notFound(let name): return "notFound(name: \"\(name)\")"
         case .notImplementedV1_1(let call): return "notImplementedV1_1(call: \"\(call)\")"
         case .vault(let reason): return reason
+        case .authRequired(let auth): return auth.message
         }
     }
 
@@ -69,7 +74,9 @@ public enum BWClientError: LocalizedError, Sendable, Equatable, CustomStringConv
 
     /// Maps any failure below the vault client into this domain.
     static func wrapping(_ error: any Error) -> BWClientError {
-        (error as? BWClientError) ?? .vault(reason: "\(error)")
+        if let known = error as? BWClientError { return known }
+        if let auth = VaultAuthRequired.classify(error) { return .authRequired(auth) }
+        return .vault(reason: "\(error)")
     }
 
     static func mapping<T>(
@@ -91,10 +98,25 @@ extension VaultAuthRequired {
         if let e = error as? BWClientError {
             switch e {
             case .sessionInvalidated, .notStarted: return .brokerHasNoSession
+            case let .authRequired(auth): return auth
             default: return nil
             }
         }
         return classify(error)
+    }
+}
+
+// MARK: - Result form of the typed read
+
+extension BWClient {
+    /// `get(name:)` as a `Result` carrying the typed error. Every failure below the
+    /// vault client is mapped into `BWClientError`, so callers never see `any Error`.
+    public func fields(named name: String) async -> Result<[String: String], BWClientError> {
+        do {
+            return .success(try await get(name: name))
+        } catch {
+            return .failure(BWClientError.wrapping(error))
+        }
     }
 }
 
@@ -109,7 +131,11 @@ extension VaultAuthRequired {
 /// wrapper/dispatch hop). Implementations may mark their conformance
 /// `nonisolated` only if the body is genuinely actor-agnostic.
 public protocol BWClient: BWClientWriteBack, Sendable {
-    func get(name: String) async throws(BWClientError) -> [String: String]
+    // `get(name:)` is inherited from `BWClientWriteBack` (plain `async throws`).
+    // Redeclaring it here with `throws(BWClientError)` gives the protocol two
+    // competing requirements, which asserts in the Swift 6 SILGen. Conformers
+    // still declare the typed form; callers holding an `any BWClient` read
+    // through `fields(named:)`, which restores the typed error.
     /// W3: Create or replace a vault entry. Plaintext via API-key path.
     func set(name: String, value: String) async throws(BWClientError)
     /// W3: Delete a vault entry by name. No-op if not found.

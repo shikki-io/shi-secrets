@@ -632,13 +632,12 @@ public actor BrokerWireDispatcher {
         // Look up the vault entry via the live BWClient rather than the
         // in-memory engine registry, so the production path works without
         // requiring a separate seed step (engine.seed is test-only).
-        let vaultFields: [String: String]
-        do {
-            vaultFields = try await daemon.bwClient.get(name: params.name)
-        } catch {
+        let fetched = await daemon.bwClient.fields(named: params.name)
+        guard case let .success(vaultFields) = fetched else {
+            let failure = fetched.failureDescription
             return WireResponse(id: request.id, error: WireError(
                 code: WireErrorCode.internalError,
-                message: "secret.rotate: vault.get('\(params.name)') threw \(error)"
+                message: "secret.rotate: vault.get('\(params.name)') threw \(failure)"
             ))
         }
         guard !vaultFields.isEmpty else {
@@ -1022,5 +1021,13 @@ public struct RBACPolicy: Sendable {
         self.mode = mode
         self.registry = registry
         self.presenceGate = presenceGate
+    }
+}
+
+private extension Result {
+    /// The failure's text, or an empty string for a success.
+    var failureDescription: String {
+        if case let .failure(error) = self { return "\(error)" }
+        return ""
     }
 }

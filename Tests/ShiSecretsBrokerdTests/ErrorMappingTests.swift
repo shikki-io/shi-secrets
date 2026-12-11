@@ -55,6 +55,32 @@ struct ErrorMappingTests {
         }
     }
 
+    @Test("a locked or logged-out vault stays a named vault state through the mapping")
+    func vaultAuthStatesSurvive() {
+        let locked = BWClientError.wrapping(VaultUnlockError.locked)
+        let loggedOut = BWClientError.wrapping(VaultwardenClientError.notAuthenticated)
+        let genuine = BWClientError.wrapping(VaultReencryptError.notWired)
+
+        #expect(locked == .authRequired(.locked))
+        #expect(loggedOut == .authRequired(.sessionExpired))
+        #expect(VaultAuthRequired.classifyBroker(locked) == .locked)
+        #expect(VaultAuthRequired.classifyBroker(loggedOut) == .sessionExpired)
+        #expect(VaultAuthRequired.classifyBroker(genuine) == nil)
+    }
+
+    @Test("reading through an any BWClient keeps the vault state typed")
+    func fieldsKeepsAuthState() async {
+        let client: any BWClient = FailingBWClient(failure: VaultUnlockError.locked)
+
+        let outcome = await client.fields(named: "anything")
+
+        guard case let .failure(error) = outcome else {
+            Issue.record("a locked vault cannot answer a read")
+            return
+        }
+        #expect(error == .authRequired(.locked))
+    }
+
     @Test("a missing broker socket is socketUnavailable")
     func brokerClient() async throws {
         let missing = try TestScratch.forPackage().makeScratchDir(scope: "no-broker").appending(component: "s")
