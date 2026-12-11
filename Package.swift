@@ -26,7 +26,6 @@ let package = Package(
         .package(url: "https://github.com/vapor/vapor.git", from: "4.99.0"),
         .package(url: "https://github.com/shikki-io/ShellKit.git", from: "0.4.0"),
         .package(url: "https://github.com/FJ-Studios/CoreKit.git", from: "0.9.2"),
-        // 0.5.0 onward pulls CoreKit and ShellKit by other URLs and floors; the server types are the same.
         .package(url: "https://github.com/obyw-one/SwiftMCP.git", .upToNextMinor(from: "0.4.1")),
         .package(url: "https://github.com/apple/swift-log.git", from: "1.5.0"),
     ],

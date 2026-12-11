@@ -187,7 +187,7 @@ final class FakeVaultwardenServer: Sendable {
             defer { state.app = nil }
             return state.app
         }
-        app?.running?.stop()   // sets ServeCommand.running = false → satisfies deinit assert
+        app?.running?.stop()
     }
 
     // MARK: - Port allocation
