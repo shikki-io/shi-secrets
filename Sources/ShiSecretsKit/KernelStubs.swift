@@ -1,14 +1,3 @@
-// KernelStubs — minimal re-declarations of ShikkiCore kernel types needed
-// by ShiSecretsKit when building as a standalone plugin outside the
-// shikki monorepo.
-//
-// Source of truth for these types remains
-// packages/ShikkiCore/Sources/ShikkiCore/Kernel/*.swift in the monorepo.
-// These stubs exist ONLY to break the direct monorepo dependency while
-// preserving the same protocol/enum shapes.
-//
-// W3 of features/shi-secrets-uri-scheme-and-plugin-extraction-2026-05-31.md.
-
 import Foundation
 
 /// A job the kernel can dispatch. Minimal protocol shape — extension

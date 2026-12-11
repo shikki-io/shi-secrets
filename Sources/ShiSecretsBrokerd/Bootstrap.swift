@@ -2,28 +2,6 @@ import Crypto
 import Foundation
 import ShiSecretsKit
 
-// Bootstrap — resolves the broker's Vaultwarden credentials and Ed25519
-// signing key before the DI container is unsealed (BR-I-01, BR-I-02).
-//
-// W1 change (shi-secrets W1 — 2026-05-21):
-//   The previous implementation read `$CREDENTIALS_DIRECTORY/bw-session`
-//   from a systemd-creds injected file and passed it as the BW_SESSION
-//   environment variable to a child `bw serve` process.
-//
-//   This implementation REPLACES that pattern:
-//     - BW_SESSION env var: REMOVED. No getenv, no setenv, no env propagation.
-//     - bw CLI subprocess: REMOVED. No Process() spawns.
-//     - New path: KeychainVaultCredentials.load() → VaultwardenClient.connect()
-//
-//   On first run (no Keychain entry), Bootstrap surfaces a clear setup error
-//   pointing to `shi secrets setup` (W2, task #113). The broker MUST refuse
-//   to start with a specific error — no fallback, no env var check.
-//
-//   The signing key path is UNCHANGED for Linux (systemd-creds).
-//   macOS Keychain migration for the signing key is W4.
-//
-// BR-SM-01, BR-SM-06, BR-SM-08
-
 public enum BootstrapError: Swift.Error, Sendable, Equatable {
     /// Keychain entry not found — `shi secrets setup` (W2, task #113) not yet run.
     case keychainCredentialsMissing
@@ -101,10 +79,7 @@ public enum SystemScopePolicyLoadError: Error, Sendable {
     case sidecarReadFailed(reason: String)
 }
 
-// Bootstrap captures a FileManager reference which Foundation does not
-// vend as Sendable on Darwin. The type is otherwise immutable (let-only
-// properties) and filesystem operations are read-only.
-extension Bootstrap: BootstrapProvider, @unchecked Sendable {}
+extension Bootstrap: BootstrapProvider, Sendable {}
 
 public enum BootstrapPlatform: String, Sendable, Equatable {
     case linux
@@ -120,19 +95,16 @@ public struct Bootstrap {
     public static let vaultURLEnvKey = "SHIKKI_VAULT_URL"
 
     private let env: [String: String]
-    private let fs: FileManager
     /// Optional override for config.yml `vault.server` (for testability).
     private let configYmlVaultServer: String?
     private let loadCredentials: @Sendable () throws -> VaultwardenCredentials
 
     public init(
         env: [String: String] = ProcessInfo.processInfo.environment,
-        fileManager: FileManager = .default,
         configYmlVaultServer: String? = nil,
         loadCredentials: @escaping @Sendable () throws -> VaultwardenCredentials = Bootstrap.keychainCredentials
     ) {
         self.env = env
-        self.fs = fileManager
         self.configYmlVaultServer = configYmlVaultServer
         self.loadCredentials = loadCredentials
     }
@@ -193,8 +165,6 @@ public struct Bootstrap {
         do {
             credentials = try loadCredentials()
         } catch KeychainVaultCredentials.KeychainError.itemNotFound {
-            // Clear setup error — operator has not run `shi secrets setup` yet.
-            // W2 task #113 ships that command.
             throw BootstrapError.keychainCredentialsMissing
         } catch KeychainVaultCredentials.KeychainError.dataMalformed {
             throw BootstrapError.keychainCredentialsMalformed
@@ -217,8 +187,6 @@ public struct Bootstrap {
             throw BootstrapError.vaultwardenConnectFailed(message: "\(error)")
         }
 
-        // W2: Cache-aware token acquisition via VaultwardenTokenCache.
-        // 60s safety margin prevents race-expiration (T-W2-K06 / spec NF-5).
         let tokenCache = VaultwardenTokenCache(store: KeychainSecureStore())
         let safetyMargin: TimeInterval = 60.0
 
@@ -276,21 +244,21 @@ public struct Bootstrap {
         // On macOS dev, fall back to a fresh ephemeral key for local dev/CI.
         // macOS production migration to Keychain is W4.
         if let dir = env["CREDENTIALS_DIRECTORY"], !dir.isEmpty {
-            let keyPath = dir + "/" + Self.brokerSigningKeyCredName
+            let keyPath = URL(filePath: dir).appending(component: Self.brokerSigningKeyCredName).path
 
             // P0 backlog 8cc9c1f0 — first-run auto-provision. When the plist
             // sets CREDENTIALS_DIRECTORY but the key file is absent (e.g. the
             // operator ran `shi secrets brokerd start` without going through
             // the wizard), self-heal by generating a 32-byte seed at 0o600
             // instead of throwing signingKeyMissing and crash-looping.
-            if !fs.fileExists(atPath: keyPath) {
+            if !FileManager.default.fileExists(atPath: keyPath) {
                 _ = try? BrokerSigningKeyProvisioner.provisionIfNeeded(
                     credentialsDir: URL(fileURLWithPath: dir),
                     keyName: Self.brokerSigningKeyCredName
                 )
             }
 
-            if fs.fileExists(atPath: keyPath),
+            if FileManager.default.fileExists(atPath: keyPath),
                let keyData = try? Data(contentsOf: URL(fileURLWithPath: keyPath)),
                !keyData.isEmpty {
                 let trimmed = keyData.prefix(32)

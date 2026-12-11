@@ -1,20 +1,14 @@
+import CoreKit
 import Testing
 import Foundation
 @testable import ShiSecretsKit
 
-/// Sendable clock holder for tests — allows mutation via actor.
-private final class TestClock: @unchecked Sendable {
-    private let lock = NSLock()
-    private var current: Date
-    init(_ initial: Date) { self.current = initial }
-    func now() -> Date {
-        lock.lock(); defer { lock.unlock() }
-        return current
-    }
-    func advance(to date: Date) {
-        lock.lock(); defer { lock.unlock() }
-        current = date
-    }
+/// A clock the test moves by hand.
+private final class TestClock: Sendable {
+    private let current: LockedState<Date>
+    init(_ initial: Date) { current = LockedState(initial) }
+    func now() -> Date { current.withLock { $0 } }
+    func advance(to date: Date) { current.withLock { $0 = date } }
 }
 
 @Suite("InMemoryCache — TP-SSEC-06")

@@ -46,16 +46,17 @@ final class BrokerSandbox: Sendable {
         clientID: String,
         clientSecret: String,
         vaultPort: Int,
-        socketPath: String? = nil
+        socketPath: String? = nil,
+        keepsCustody: Bool = true
     ) -> [String: String] {
         var env: [String: String] = [
             "SHIKKI_E2E_CLIENT_ID":     clientID,
             "SHIKKI_E2E_CLIENT_SECRET": clientSecret,
             "SHIKKI_E2E_VAULT_URL":     "http://127.0.0.1:\(vaultPort)",
-            "SHIKKI_E2E_CUSTODY_FILE":  custodyFile,
             "HOME":                     home,
             "PATH":                     "/usr/bin:/bin:/usr/local/bin",
         ]
+        if keepsCustody { env["SHIKKI_E2E_CUSTODY_FILE"] = custodyFile }
         if let socketPath { env["SHIKKI_BROKER_SOCKET"] = socketPath }
         return env
     }

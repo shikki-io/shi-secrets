@@ -1,15 +1,4 @@
-// ShiSecretsAPIClient — thin adapter wrapping BrokerClient for the W3+W4 CLI commands.
-//
-// Translates URI-shaped inputs into the existing BrokerClient wire protocol.
-// Does NOT add new wire methods — delegates to the protocol methods that already
-// exist in ProductionBrokerClient (shipped in Waves 1-5).
-//
-// CRIT-4 fix: requestEphemeral() now returns a JTI (not plaintext). The plaintext
-// is stored in an actor-isolated EphemeralStore within this process only. Callers
-// retrieve it via get(jti:) which is single-use (auto-evicts on first call).
-//
-// W3+W4 of features/shi-secrets-uri-scheme-and-plugin-extraction-2026-05-31.md.
-
+import CoreKit
 import Foundation
 import ShiSecretsClient
 import ShiSecretsKit
@@ -161,7 +150,7 @@ public final class ShiSecretsAPIClient: Sendable {
         return rows
             .filter { row in
                 if let caller = caller, row.callerUid.map({ String($0) }) != caller { return false }
-                if let ns = namespace, !row.secretName.hasPrefix(ns + "/") { return false }
+                if let ns = namespace, !row.secretName.hasPrefix([ns, ""].joined(separator: PathVocabulary.wireSeparator)) { return false }
                 return true
             }
             .map { row in

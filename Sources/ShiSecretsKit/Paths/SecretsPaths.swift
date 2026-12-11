@@ -5,6 +5,9 @@ import Foundation
 public enum SecretsEnvKey: String, EnvironmentKey {
     case home = "HOME"
     case agentToken = "SHIKKI_AGENT_TOKEN"
+    case credentialsDirectory = "CREDENTIALS_DIRECTORY"
+    case brokerSocket = "SHIKKI_BROKER_SOCKET"
+    case testKeychain = "SHIKKI_TEST_KEYCHAIN"
     case e2eAgentsFile = "SHIKKI_E2E_AGENTS_FILE"
     case e2eRotationTickSeconds = "SHIKKI_E2E_ROTATION_TICK_SECONDS"
     case e2eStoredMasterEmail = "SHIKKI_E2E_STORED_MASTER_EMAIL"
@@ -19,7 +22,7 @@ public enum SecretsEnvKey: String, EnvironmentKey {
 public enum SecretsPaths {
 
     // swiftlint:disable:next hardcoded_shikki_home
-    private static let shikkiFolder = ".shikki"
+    public static let shikkiFolder = ".shikki"
 
     public static func shikki(home: String = BrokerHome.path()) -> URL {
         URL(filePath: home).appending(component: shikkiFolder)
@@ -32,6 +35,22 @@ public enum SecretsPaths {
 
     public static func settings(home: String = BrokerHome.path()) -> URL {
         shikki(home: home).appending(components: "settings", "secrets-brokerd.toml")
+    }
+
+    public static func machineUUID(home: String = BrokerHome.path()) -> URL {
+        shikki(home: home).appending(components: "config", "machine-uuid")
+    }
+
+    public static func statusCache(home: String = BrokerHome.path()) -> URL {
+        shikki(home: home).appending(components: "cache", "secrets-brokerd", "cache.json")
+    }
+
+    public static func lastSync(home: String = BrokerHome.path()) -> URL {
+        shikki(home: home).appending(components: "state", "secrets-brokerd-last-sync")
+    }
+
+    public static func credentials(home: String = BrokerHome.path()) -> URL {
+        shikki(home: home).appending(component: "credentials")
     }
 
     public static func agents(home: String = BrokerHome.path()) -> URL {

@@ -95,7 +95,7 @@ public enum VaultUnlock {
     public static func fetchKDFParameters(
         baseURL: URL, email: String, session: URLSession
     ) async throws -> VaultKDFParameters {
-        var request = URLRequest(url: baseURL.appendingPathComponent("identity/accounts/prelogin"))
+        var request = URLRequest(url: baseURL.appending(components: "identity", "accounts", "prelogin"))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONEncoder.secrets.encode(["email": email.lowercased()])

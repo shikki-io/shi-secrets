@@ -1,3 +1,4 @@
+import CoreKit
 import Crypto
 import Foundation
 @testable import ShiSecretsBrokerd
@@ -8,13 +9,6 @@ import Darwin
 #elseif canImport(Glibc)
 import Glibc
 #endif
-
-// E2ESupport — in-process full-stack assembler for Wave 5 E2E tests.
-//
-// W1 update (shi-secrets W1 — 2026-05-21):
-//   E2EFakeHandle / E2EFakeLauncher REMOVED — bw CLI subprocess gone.
-//   E2EStubBootstrap updated to async unseal() returning VaultwardenClient.
-//   InMemoryBWClient wired via activate() instead of start(session:).
 
 /// Review finding U13 — stub bootstrap for full-stack E2E tests.
 struct E2EStubBootstrap: BootstrapProvider {
@@ -44,7 +38,8 @@ struct E2EStack: Sendable {
 enum E2ESupport {
 
     static func socketPath() -> String {
-        "/tmp/sh-e-\(UUID().uuidString.prefix(8)).s"
+        URL(filePath: PathVocabulary.filesystemRoot)
+            .appending(components: "tmp", "sh-e-\(UUID().uuidString.prefix(8)).s").path
     }
 
     /// Default manifest entry for MCP-transport tests.
@@ -80,7 +75,6 @@ enum E2ESupport {
                 expectedUid: UInt32(geteuid())
             )
         )
-        // W1: InMemoryBWClient uses activate() — no subprocess, no BW_SESSION.
         let bwClient = InMemoryBWClient()
         await bwClient.activate()
         let minter = TokenMinter(

@@ -1,22 +1,6 @@
 import Foundation
 import ShiSecretsKit
 
-// BrokerWireDispatch — routes JSON-RPC `WireRequest` frames to the
-// corresponding `BrokerDaemon` handler.
-//
-// Phase 0.3c (BR-G-04 decoder half) of features/shikkisecrets-broker-completion.md.
-//
-// Wire shape:
-//   WireRequest (NDJSON) → method-named arm → BrokerRequest →
-//     BrokerDaemon.handleRequest → BrokerResponse → toWireResponse(id:)
-//
-// W3 (2026-05-26): secret.{set,list,delete} wired to BWClient.{set,list,delete}.
-// The W3 write path uses Vaultwarden's API-key plaintext path (no client-side
-// encryption — see decision @db shikki.secrets.W3-encryption-decision).
-//
-// Lives in ShiSecretsBrokerd because it needs `BrokerDaemon` +
-// `MCPBridge` types that are private to the daemon target.
-
 public actor BrokerWireDispatcher {
 
     private let daemon: BrokerDaemon
@@ -222,12 +206,6 @@ public actor BrokerWireDispatcher {
 
         let response = await daemon.handleRequest(brokerRequest, wrapped: wrapped)
 
-        // W4.2 — local-unix callers receive .boundPlaintext. The existing
-        // ProductionBrokerClient.get() expects result: .string(value) (not
-        // an object envelope). Emit the plaintext directly so the client
-        // decode path succeeds without cross-repo changes.
-        //
-        // All other response cases use the standard toWireResponse() encoder.
         if case let .boundPlaintext(_, plaintext) = response {
             return WireResponse(id: request.id, result: .string(plaintext))
         }

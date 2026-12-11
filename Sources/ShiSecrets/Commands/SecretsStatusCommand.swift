@@ -1,10 +1,3 @@
-// SecretsStatusCommand — `shi secrets status [--json]`
-//
-// Reports broker daemon health + backend reachability + ACL state.
-// TP-SSEC-10: reports daemon health + backend reachability.
-//
-// W3+W4 of features/shi-secrets-uri-scheme-and-plugin-extraction-2026-05-31.md.
-
 import Foundation
 import ShiSecretsClient
 import ShiSecretsKit

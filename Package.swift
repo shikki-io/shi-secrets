@@ -2,16 +2,6 @@
 // kagami-scope: exempt
 import PackageDescription
 
-// shi-secrets — plugin for the shi-secret:// URI scheme, broker daemon,
-// 9 CLI verbs, and secrets resolver pipeline.
-//
-// Extracted from gh:FJ-Studios/shikki packages/ShikkiSecrets/ (W3-W6).
-// Atomic Shikki→Shi rename per [[unified-shi-naming-progressive-migration]].
-//
-// Spec: features/shi-secrets-uri-scheme-and-plugin-extraction-2026-05-31.md
-// BR-SSEC-06: plugin lives at gh:FJ-Studios/shi-secrets, NEVER in monorepo.
-// BR-SSEC-07: no typealias shims — atomic cutover.
-
 let package = Package(
     name: "shi-secrets",
     platforms: [.macOS(.v14)],
@@ -36,6 +26,9 @@ let package = Package(
         .package(url: "https://github.com/vapor/vapor.git", from: "4.99.0"),
         .package(url: "https://github.com/shikki-io/ShellKit.git", from: "0.4.0"),
         .package(url: "https://github.com/FJ-Studios/CoreKit.git", from: "0.9.2"),
+        // 0.5.0 onward pulls CoreKit and ShellKit by other URLs and floors; the server types are the same.
+        .package(url: "https://github.com/obyw-one/SwiftMCP.git", .upToNextMinor(from: "0.4.1")),
+        .package(url: "https://github.com/apple/swift-log.git", from: "1.5.0"),
     ],
     targets: [
         // MARK: - Core library
@@ -88,7 +81,24 @@ let package = Package(
         ),
         // MARK: - shi-hanko shell: CLI, MCP server, daemon name
         .executableTarget(name: "HankoCLI", dependencies: ["ShiSecrets"]),
-        .executableTarget(name: "HankoMCP", dependencies: ["ShiSecretsClient", "ShiSecretsKit"]),
+        .target(
+            name: "HankoMCPKit",
+            dependencies: [
+                "ShiSecretsClient",
+                "ShiSecretsKit",
+                .product(name: "SwiftMCPCore", package: "SwiftMCP"),
+                .product(name: "SwiftMCPServer", package: "SwiftMCP"),
+            ]
+        ),
+        .executableTarget(
+            name: "HankoMCP",
+            dependencies: [
+                "HankoMCPKit",
+                "ShiSecretsClient",
+                "ShiSecretsKit",
+                .product(name: "Logging", package: "swift-log"),
+            ]
+        ),
         .executableTarget(name: "HankoDaemonExec", dependencies: ["ShiSecretsClient"]),
         // MARK: - Daemon
         .executableTarget(
@@ -96,6 +106,7 @@ let package = Package(
             dependencies: [
                 "ShiSecretsKit",
                 "ShiSecretsDrivers",
+                .product(name: "CoreKit", package: "CoreKit"),
                 .product(name: "Crypto", package: "swift-crypto"),
             ],
             exclude: [
@@ -139,6 +150,7 @@ let package = Package(
         .testTarget(
             name: "ShiSecretsBrokerdTests",
             dependencies: [
+                .product(name: "CoreKit", package: "CoreKit"),
                 "ShiSecretsBrokerd",
                 "ShiSecretsKit",
                 "ShiSecretsDrivers",
@@ -150,6 +162,7 @@ let package = Package(
         .testTarget(
             name: "ShiSecretsClientTests",
             dependencies: [
+                "HankoMCPKit",
                 "ShiSecrets",
                 "ShiSecretsClient",
                 "ShiSecretsKit",
@@ -168,6 +181,7 @@ let package = Package(
         .testTarget(
             name: "ShiSecretsIntegrationTests",
             dependencies: [
+                .product(name: "CoreKit", package: "CoreKit"),
                 "ShiSecretsBrokerd",
                 "ShiSecretsCLI",
                 "ShiSecretsDrivers",

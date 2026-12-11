@@ -1,4 +1,5 @@
 // kagami-scope: ShiSecretsBrokerdTests
+import CoreKit
 import Crypto
 import Foundation
 import ShiSecretsKit
@@ -49,6 +50,12 @@ private let shutdownCoordinator = ShutdownCoordinator()
 
 @main
 struct BrokerMain {
+
+    /// A socket directly under the system temp root, for the dev and dry-run modes.
+    private static func temporarySocket(_ name: String) -> String {
+        URL(filePath: PathVocabulary.filesystemRoot).appending(components: "tmp", name).path
+    }
+
     /// Installed before bootstrap so a SIGTERM while sealed is honoured and its sender recorded.
     static func main() async throws {
         nonisolated(unsafe) let stderr = FileHandle.standardError
@@ -90,8 +97,8 @@ struct BrokerMain {
             // Socket path comes from --socket arg or SHIKKI_BROKER_SOCKET env;
             // production paths are refused.
             let devSocket = devArgs.socketPath
-                ?? ProcessInfo.processInfo.environment["SHIKKI_BROKER_SOCKET"]
-                ?? "/tmp/shi-secrets-dev-\(getuid()).sock"
+                ?? SecretsEnvKey.value(.brokerSocket)
+                ?? Self.temporarySocket("shi-secrets-dev-\(getuid()).sock")
             let devConfig = DevModeConfig(
                 socketPath: devSocket,
                 seedCredentials: DevModeConfig.defaultSeed
@@ -114,8 +121,8 @@ struct BrokerMain {
             // to vault.unlock — this is intentional to prove the v0.8.0
             // session-seeding regression at the process level.
             let drySocket = devArgs.socketPath
-                ?? ProcessInfo.processInfo.environment["SHIKKI_BROKER_SOCKET"]
-                ?? "/tmp/shi-secrets-dryrun-\(getuid()).sock"
+                ?? SecretsEnvKey.value(.brokerSocket)
+                ?? Self.temporarySocket("shi-secrets-dryrun-\(getuid()).sock")
             let dryBootstrap = DryRunBootstrap()
             do {
                 let (bw, sk) = try await dryBootstrap.unseal()
@@ -224,7 +231,7 @@ struct BrokerMain {
             log("shikki-secrets-brokerd: WARN could not write the default settings file: \(error)")
         }
         if brokerdSettings.isWildcardAllowlist {
-            log("shikki-secrets-brokerd: WARN scope allowlist is \"**\" — DEV ONLY. Configure ~/.shikki/settings/secrets-brokerd.toml [scope].allowlist for production (e.g. allowlist = [\"shi/**\", \"ci/**\"])")
+            log("shikki-secrets-brokerd: WARN scope allowlist is \"**\" — DEV ONLY. Configure \(SecretsPaths.settings().path) [scope].allowlist for production (e.g. allowlist = [\"shi/**\", \"ci/**\"])")
         }
         // HIGH-6 fix: refuse start with empty allowlist (silent DoS fingerprint).
         // v0.4.2 @kintsugi UX-F fix: the error message now provides the

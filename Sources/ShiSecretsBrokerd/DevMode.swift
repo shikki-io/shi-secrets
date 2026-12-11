@@ -17,6 +17,7 @@
 //   - BrokerSigningKey         (Sources/ShiSecretsKit/DI/ShikkiSecretsModule.swift)
 //   - PeerCredentials path     (Sources/ShiSecretsBrokerd/PeerCred.swift)
 
+import CoreKit
 import Crypto
 import Foundation
 import ShiSecretsKit
@@ -32,7 +33,7 @@ public enum DevModeError: Swift.Error, Equatable, Sendable, CustomStringConverti
     public var description: String {
         switch self {
         case .productionSocketPathRefused(let p):
-            return "DevMode refuses production socket path: \(p) (must NOT live under ~/.shikki/run/)"
+            return "DevMode refuses production socket path: \(p) (must NOT live under the shikki run directory)"
         case .launchdLaunchRefused(let xpc):
             return "DevMode refuses launchd launch (XPC_SERVICE_NAME=\(xpc) detected)"
         case .productionFlagSet:
@@ -78,21 +79,23 @@ public struct DevModeConfig: Sendable, Equatable {
 
 public enum DevModeSafety {
     /// Production socket prefix that dev-mode refuses to bind.
-    public static let productionSocketPrefix = "/.shikki/run/"
+    public static let productionSocketPrefix = ["", SecretsPaths.shikkiFolder, "run", ""]
+        .joined(separator: PathVocabulary.wireSeparator)
 
     /// Validates the socket path is NOT a production location.
     ///
     /// HIGH-8: comparisons are lowercased + URL-standardized to prevent
     /// case-sensitive bypass (e.g. /.SHIKKI/Run/).
     public static func assertSocketSafe(_ path: String) throws {
-        let absolute = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
-            .standardized.path.lowercased()
+        let socket = URL(filePath: (path as NSString).expandingTildeInPath).standardized
+        let absolute = socket.path.lowercased()
         let prefix = productionSocketPrefix.lowercased()
         if absolute.contains(prefix) {
             throw DevModeError.productionSocketPathRefused(path: absolute)
         }
         // Also refuse anything literally named secrets-brokerd.sock — be paranoid.
-        if absolute.hasSuffix("/secrets-brokerd.sock") && absolute.contains("/.shikki/") {
+        let components = socket.pathComponents.map { $0.lowercased() }
+        if components.last == "secrets-brokerd.sock", components.contains(SecretsPaths.shikkiFolder) {
             throw DevModeError.productionSocketPathRefused(path: absolute)
         }
     }

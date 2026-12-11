@@ -30,7 +30,7 @@ import Glibc
 struct BWClientRaceTests {
 
     private func socketPath() -> String {
-        "/tmp/sh-br-\(UUID().uuidString.prefix(8)).s"
+        shortTemporaryPath("sh-br-\(UUID().uuidString.prefix(8)).s")
     }
 
     /// Test double — `isSessionValid` toggles true→false across two

@@ -1,19 +1,9 @@
+import CoreKit
 import Crypto
 import Foundation
 @testable import ShiSecretsBrokerd
 import ShiSecretsKit
 import Testing
-
-// T71 — Integration: Bootstrap signing-key loading from CREDENTIALS_DIRECTORY.
-//
-// W1 update (shi-secrets W1 — 2026-05-21):
-//   The bw-session file path is removed. Bootstrap now loads Vaultwarden
-//   credentials from the macOS Keychain (KeychainVaultCredentials).
-//   The CREDENTIALS_DIRECTORY is still used for the broker signing key on Linux.
-//
-// These integration tests cover the signing-key load path only.
-// Keychain credential tests require a real macOS Keychain and are in
-// ShiSecretsKitTests/Auth/KeychainStorageTests.swift.
 
 @Suite("BootstrapIntegration")
 struct BootstrapIntegrationTests {
@@ -77,7 +67,8 @@ struct BootstrapIntegrationTests {
     }
 
     private func tempCredsDir() throws -> String {
-        let dir = "/tmp/sh-creds-\(UUID().uuidString.prefix(8))"
+        let dir = URL(filePath: PathVocabulary.filesystemRoot)
+            .appending(components: "tmp", "sh-creds-\(UUID().uuidString.prefix(8))").path
         try FileManager.default.createDirectory(
             atPath: dir, withIntermediateDirectories: true
         )

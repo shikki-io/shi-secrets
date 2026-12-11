@@ -102,7 +102,7 @@ private struct CipherResponse: Decodable {
     }
     let id: String
     let name: String
-    let notes: String?   // W3: SecureNote stores value here
+    let notes: String?
     let login: LoginData?
     let fields: [FieldEntry]?
 }
@@ -291,16 +291,11 @@ public actor VaultwardenClient {
         // Ephemeral: no persistent cookies, no disk caching.
         config.urlCache = nil
         config.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
-        // W1.5 N3: enforce TLS 1.3 minimum — disallow TLS 1.2 fallback.
-        // macOS 10.15+ / iOS 13+ support TLS 1.3 natively via Security.framework.
         config.tlsMinimumSupportedProtocolVersion = .TLSv13
         // Inject mock protocol classes for testing; nil in production.
         if let classes = urlProtocolClasses {
             config.protocolClasses = classes
         }
-        // W1.5 N2: load TLS pin from config chain if not injected explicitly.
-        // Callers may pass an explicit pin for test injection; production uses
-        // TLSPinValidator.loadPinnedSHA256() which reads env → vault.toml.
         let resolvedPin = pinnedSHA256 ?? TLSPinValidator.loadPinnedSHA256()
         let validator = TLSPinValidator(pinnedSHA256: resolvedPin)
         self.session = URLSession(
@@ -350,7 +345,7 @@ public actor VaultwardenClient {
     /// expiresAt without seeding SessionCache. Used by Bootstrap/VaultwardenTokenCache
     /// so the cache can be written BEFORE the in-process SessionCache is seeded.
     public func performTokenExchange() async throws -> CachedToken {
-        let tokenURL = baseURL.appendingPathComponent("identity/connect/token")
+        let tokenURL = baseURL.appending(components: "identity", "connect", "token")
         var request = URLRequest(url: tokenURL)
         request.httpMethod = "POST"
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
@@ -396,7 +391,7 @@ public actor VaultwardenClient {
     /// Force a token refresh. Called by the SessionCache auto-refresh task
     /// and by connect() when no cached token exists.
     public func refreshToken() async throws {
-        let tokenURL = baseURL.appendingPathComponent("identity/connect/token")
+        let tokenURL = baseURL.appending(components: "identity", "connect", "token")
         var request = URLRequest(url: tokenURL)
         request.httpMethod = "POST"
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
@@ -591,7 +586,7 @@ public actor VaultwardenClient {
     public func fetchSecret(id: String) async throws -> [String: String] {
         let token = try await validToken()
 
-        let cipherURL = baseURL.appendingPathComponent("api/ciphers/\(id)")
+        let cipherURL = baseURL.appending(components: "api", "ciphers", id)
         var request = URLRequest(url: cipherURL)
         request.httpMethod = "GET"
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
@@ -614,7 +609,6 @@ public actor VaultwardenClient {
         // Build a flat field map: SecureNote notes + login fields + custom fields.
         // Plaintext stays inside this actor; never serialised.
         var result: [String: String] = [:]
-        // W3: SecureNote ciphers store value in `notes`.
         if let notes = cipher.notes { result["value"] = try await decryptField(notes) }
         if let login = cipher.login {
             if let u = login.username { result["username"] = try await decryptField(u) }
@@ -710,7 +704,7 @@ public actor VaultwardenClient {
     public func deleteCipher(id: String) async throws {
         let token = try await validToken()
 
-        let url = baseURL.appendingPathComponent("api/ciphers/\(id)")
+        let url = baseURL.appending(components: "api", "ciphers", id)
         var request = URLRequest(url: url)
         request.httpMethod = "DELETE"
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
@@ -882,7 +876,7 @@ public actor VaultwardenClient {
     private func putCipher(
         id: String, name: EncString, notes: EncString, token: String
     ) async throws {
-        var request = URLRequest(url: baseURL.appendingPathComponent("api/ciphers/\(id)"))
+        var request = URLRequest(url: baseURL.appending(components: "api", "ciphers", id))
         request.httpMethod = "PUT"
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -910,8 +904,7 @@ public actor VaultwardenClient {
     /// for audit purposes, not for authentication.
     static func resolvedDeviceIdentifier() -> String {
         // 1. Operator-generated UUID file (cross-platform, no IOKit needed).
-        let uuidFilePath = (NSHomeDirectory() as NSString)
-            .appendingPathComponent(".shikki/config/machine-uuid")
+        let uuidFilePath = SecretsPaths.machineUUID(home: NSHomeDirectory()).path
         if let contents = try? String(contentsOfFile: uuidFilePath, encoding: .utf8) {
             let trimmed = contents.trimmingCharacters(in: .whitespacesAndNewlines)
             if !trimmed.isEmpty { return "shikki-brokerd-\(trimmed)" }
@@ -956,7 +949,7 @@ public actor VaultwardenClient {
             if urlError.code == .cannotFindHost || urlError.code == .dnsLookupFailed {
                 throw VaultwardenClientError.vaultHostUnreachable(
                     message: "DNS lookup failed for vault host. "
-                    + "Set SHIKKI_VAULT_URL or ~/.shikki/settings/secrets-brokerd.toml [vault_url]"
+                    + "Set SHIKKI_VAULT_URL or [vault_url] in \(SecretsPaths.settings().path)"
                 )
             }
             throw VaultwardenClientError.networkError(urlError.code)

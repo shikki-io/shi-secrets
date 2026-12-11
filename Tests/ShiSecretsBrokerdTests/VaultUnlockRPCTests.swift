@@ -27,7 +27,7 @@ private func makeDispatcher() async throws -> (BrokerWireDispatcher, InMemoryBWC
     let manifestStore = ManifestStore(verifier: verifier, seams: seams)
     let scopeValidator = try ScopeValidator(allowlist: ["ovh/OVH_APP_KEY"])
     let bridge = MCPBridge(bearerAllowlist: ["bearer-1"])
-    let socketPath = "/tmp/sh-unlock-\(UUID().uuidString.prefix(8)).s"
+    let socketPath = shortTemporaryPath("sh-unlock-\(UUID().uuidString.prefix(8)).s")
     let config = UnixSocketConfig(
         socketPath: socketPath,
         expectedMode: 0o600,

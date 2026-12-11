@@ -3,18 +3,9 @@ import Testing
 @testable import ShiSecretsKit
 import Foundation
 
-// VaultwardenClientTokenCacheTests — W2 TDD plan
-// Spec: e8c4a921-7d3b-4f5e-9a2c-1d6b8f4e3a91 §W2 TDD-Plan
-//
-// Tests VaultwardenTokenCache via MockSecureStore injection.
-// Zero Keychain calls for t01-t13.
-// t11/t12 test the real KeychainSecureStore (macOS only, use unique service names).
-//
-// SERIAL: tests that use the global URLProtocol mock must run sequentially.
-
 // MARK: - URLProtocol mock for HTTP interception
 
-final class TokenCacheMockURLProtocol: URLProtocol, @unchecked Sendable {
+final class TokenCacheMockURLProtocol: URLProtocol {
     nonisolated(unsafe) static var handler: ((URLRequest) throws -> (Data, HTTPURLResponse))?
 
     override class func canInit(with request: URLRequest) -> Bool { true }
@@ -96,16 +87,19 @@ private func makeTempBackoffPath() -> String {
     "\(NSTemporaryDirectory())test-backoff-\(UUID().uuidString).json"
 }
 
+private struct LegacyStoredToken: Encodable {
+    let token: String
+    let expires_at: String
+}
+
 private func preloadMockStore(
     _ store: MockSecureStore,
     token: String,
     expiresAt: Date
 ) async throws {
-    let payload: [String: String] = [
-        "token":      token,
-        "expires_at": ISO8601DateFormatter().string(from: expiresAt),
-    ]
-    let data = try JSONSerialization.data(withJSONObject: payload)
+    let data = try JSONEncoder.secrets.encode(
+        LegacyStoredToken(token: token, expires_at: ISO8601DateFormatter().string(from: expiresAt))
+    )
     try await store.write(data,
                           service: "io.shikki.vault.token",
                           account: "client-credentials-access-token")
@@ -494,7 +488,7 @@ struct TokenCacheT12Tests {
         let status = SecItemCopyMatching(query as CFDictionary, &result)
         #expect(status == errSecSuccess, "SecItemCopyMatching must succeed, got \(status)")
 
-        let attrs = result as? [String: Any]
+        let attrs = result as? NSDictionary
         // kSecAttrSynchronizable is returned as NSNumber(bool: false) when not synchronizable
         let syncValue = attrs?[kSecAttrSynchronizable as String]
         // It can be Bool, NSNumber, or CFBoolean — test each form

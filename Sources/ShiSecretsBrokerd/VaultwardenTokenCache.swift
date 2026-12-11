@@ -1,22 +1,3 @@
-// VaultwardenTokenCache — Keychain-backed OAuth token cache + JSON backoff store.
-//
-// W2 of spec e8c4a921-7d3b-4f5e-9a2c-1d6b8f4e3a91
-// Panel #1 verdict (D8F2F0FCD05E484FBF56115911DE04C2): split storage design:
-//   - token + expires_at → Keychain via SecureStore (AES-256, TM-excluded)
-//   - consecutive_429_count + next_attempt_at + last_fetch → plain JSON file
-//     (non-sensitive operational counters)
-//
-// Security invariants:
-//   - The access token string NEVER touches the filesystem.
-//   - BackoffEntry MUST NOT ever gain a `token`-like field (T-W2-K05 guards).
-//   - JSON file is written with explicit fchmod(0o600) after atomic rename.
-//
-// Cross-platform injection: `SecureStore` protocol received at init — lets tests
-// inject MockSecureStore instead of hitting the real Keychain (panel #2).
-//
-// See: super-challenge-w2-token-cache-disk-safety-2026-06-24.md §7
-//      super-challenge-w2-cross-platform-secure-cache-2026-06-24.md §6
-
 import Foundation
 import ShiSecretsKit
 #if canImport(os)
@@ -66,6 +47,20 @@ actor VaultwardenTokenCache {
         // to disk (T-W2-K05). JSON encoding happens ONLY inside writeToken().
     }
 
+    /// The Keychain blob's wire shape. Private so it is only ever encoded for the Keychain.
+    private struct StoredToken: Codable {
+        let token: String
+        let expiresAt: String
+        /// Absent in entries written before the session binding.
+        let sessionFingerprint: String?
+
+        enum CodingKeys: String, CodingKey {
+            case token
+            case expiresAt = "expires_at"
+            case sessionFingerprint = "session_fingerprint"
+        }
+    }
+
     // MARK: - Backoff entry (file half)
 
     struct BackoffEntry: Codable {
@@ -100,9 +95,9 @@ actor VaultwardenTokenCache {
     }
 
     static func defaultBackoffFilePath() -> String {
-        let credDir = ProcessInfo.processInfo.environment["CREDENTIALS_DIRECTORY"]
-            ?? "\(NSHomeDirectory())/.shikki/credentials"
-        return "\(credDir)/.brokerd-backoff.json"
+        let directory = SecretsEnvKey.value(.credentialsDirectory).map { URL(filePath: $0) }
+            ?? SecretsPaths.credentials()
+        return directory.appending(component: ".brokerd-backoff.json").path
     }
 
     // MARK: - Token I/O (Keychain)
@@ -141,19 +136,27 @@ actor VaultwardenTokenCache {
             logger.debug("[token-cache] cache miss — no Keychain entry")
             return nil
         }
-        // Decode {"token":"...","expires_at":"ISO8601","session_fingerprint":"...?"}
-        // (session_fingerprint is OPTIONAL — added in W6.5; legacy entries lack it.)
-        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: String],
-              let tokenStr = json["token"],
-              let expiresAtStr = json["expires_at"],
-              let expiresAt = ISO8601DateFormatter().date(from: expiresAtStr)
-        else {
-            logger.warning("[token-cache] Keychain entry malformed — deleting and re-fetching")
-            try? await store.delete(service: keychainService, account: keychainAccount)
-            return nil
+        let stored: StoredToken
+        do {
+            stored = try JSONDecoder.secrets.decode(StoredToken.self, from: data)
+        } catch {
+            return await discardMalformedToken("\(error)")
         }
-        let fingerprint = json["session_fingerprint"]  // nil for legacy entries
-        return TokenEntry(token: tokenStr, expiresAt: expiresAt, sessionFingerprint: fingerprint)
+        guard let expiresAt = ISO8601DateFormatter().date(from: stored.expiresAt) else {
+            return await discardMalformedToken("unreadable expiry")
+        }
+        return TokenEntry(token: stored.token, expiresAt: expiresAt, sessionFingerprint: stored.sessionFingerprint)
+    }
+
+    /// Deletes an entry nobody can read, so the next call fetches a fresh token.
+    private func discardMalformedToken(_ reason: String) async -> TokenEntry? {
+        logger.warning("[token-cache] Keychain entry malformed (\(reason)) — deleting and re-fetching")
+        do {
+            try await store.delete(service: keychainService, account: keychainAccount)
+        } catch {
+            BrokerWarning.emit("malformed token cache entry not deleted: \(error)")
+        }
+        return nil
     }
 
     /// Write token + expiresAt to Keychain. The token string is NEVER written
@@ -169,14 +172,12 @@ actor VaultwardenTokenCache {
     ) async throws {
         // Use the explicitly passed fingerprint, or compute current.
         let effectiveFingerprint = sessionFingerprint ?? SessionFingerprint.current()
-        var payload: [String: String] = [
-            "token":      token,
-            "expires_at": ISO8601DateFormatter().string(from: expiresAt),
-        ]
-        if let fp = effectiveFingerprint {
-            payload["session_fingerprint"] = fp
-        }
-        let data = try JSONSerialization.data(withJSONObject: payload)
+        let stored = StoredToken(
+            token: token,
+            expiresAt: ISO8601DateFormatter().string(from: expiresAt),
+            sessionFingerprint: effectiveFingerprint
+        )
+        let data = try JSONEncoder.secrets.encode(stored)
         try await store.write(data, service: keychainService, account: keychainAccount)
         logger.debug("[token-cache] token written to Keychain, expires \(ISO8601DateFormatter().string(from: expiresAt))")
     }

@@ -1,32 +1,6 @@
 import Foundation
 import ShiSecretsKit
 
-// BrokerdSettings — TOML config loader for the broker daemon.
-//
-// W4.1 of spec e8c4a921-7d3b-4f5e-9a2c-1d6b8f4e3a91
-//
-// Loads from ~/.shikki/settings/secrets-brokerd.toml using the same
-// hand-parsing pattern as Bootstrap.readVaultURLFromTOML (no SPM deps).
-//
-// Config file shape:
-//
-//   vault_url = "https://vw.example.com"
-//
-//   [scope]
-//   # Glob patterns allowed for secret.get requests.
-//   # Empty list (the default) DENIES all reads.
-//   # "**" matches anything (DEV ONLY — never use in production).
-//   allowlist = ["**"]
-//
-// Config-chain for scopeAllowlist (highest priority first):
-//   1. Explicit TOML file path (test injection via loadOrDefault(from:))
-//   2. Default path ~/.shikki/settings/secrets-brokerd.toml
-//   3. Fallback: ["**"] (dev-friendly, logged as WARN)
-//
-// Note: vaultURL is also extracted here for future migration of
-// Bootstrap.readVaultURLFromTOML into this consolidated type.
-// For now, Bootstrap continues to use its own reader for compatibility.
-
 public struct BrokerdSettings: Sendable, Equatable {
 
     // MARK: - Properties

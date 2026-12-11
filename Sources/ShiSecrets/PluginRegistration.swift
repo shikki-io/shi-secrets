@@ -29,15 +29,15 @@ public struct ShiSecretsPlugin: PluginCLISurface {
         "revoke",
         "audit",
         "brokerd",
-        "setup",           // W3.1: `shi secrets setup vault-credentials` + W6 `shi secrets setup wizard`
-        "login",           // W7: bootstrap canonical brokerd plist
-        "logout",          // W7: bootout all labels + archive stale plists
-        "status",          // W8: one-line health (exit 0/1/2)
+        "setup",
+        "login",
+        "logout",
+        "status",
     ]
 
     /// Dispatch entry-point called by shikki-cli for `shi secrets <subVerb> [args...]`.
     public static func execute(subVerb: String, args: [String]) async throws -> Int32 {
-        let socketPath = ProcessInfo.processInfo.environment["SHIKKI_BROKER_SOCKET"]
+        let socketPath = SecretsEnvKey.value(.brokerSocket)
             ?? BrokerSocketPath.resolve()
 
         switch subVerb {

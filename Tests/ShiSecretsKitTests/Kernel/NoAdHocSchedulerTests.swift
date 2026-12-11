@@ -1,3 +1,4 @@
+import CoreKitTestSupport
 import Foundation
 import Testing
 @testable import ShiSecretsKit
@@ -20,47 +21,15 @@ struct NoAdHocSchedulerTests {
         "@every",
     ]
 
-    /// Resolve the repo root from this test file's #filePath. Walks up
-    /// until `packages/ShiSecrets` is a direct child.
-    private static func repoRoot(filePath: String = #filePath) -> URL {
-        var url = URL(fileURLWithPath: filePath).deletingLastPathComponent()
-        while url.path != "/" {
-            let candidate = url
-                .appendingPathComponent("packages/ShiSecrets", isDirectory: true)
-            if FileManager.default.fileExists(atPath: candidate.path) {
-                return url
-            }
-            url = url.deletingLastPathComponent()
-        }
-        return URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-    }
-
     @Test("rotation cron implemented as ShikkiKernel jobs — no systemd timers, no ad-hoc sleep")
     func test_rotation_cronImplementedAsShikkiKernelJobs_noSystemdTimers_noAdHocSleep() throws {
-        let root = Self.repoRoot()
-        // In the monorepo: <root>/packages/ShiSecrets/Sources
-        // In the standalone repo: the packages/ShiSecrets path won't be found, so
-        // repoRoot() falls back to CWD. We detect this case by checking for Sources
-        // at both the monorepo path and the standalone path (Sources/ at repo root).
-        let monorepoSourcesRoot = root
-            .appendingPathComponent("packages/ShiSecrets/Sources", isDirectory: true)
-        let standaloneSourcesRoot = root
-            .appendingPathComponent("Sources", isDirectory: true)
-        let sourcesRoot: URL
-        if FileManager.default.fileExists(atPath: monorepoSourcesRoot.path) {
-            sourcesRoot = monorepoSourcesRoot
-        } else if FileManager.default.fileExists(atPath: standaloneSourcesRoot.path) {
-            sourcesRoot = standaloneSourcesRoot
-        } else {
-            // Neither monorepo nor standalone Sources found — skip gracefully.
-            return
-        }
+        let root = TestPackagePaths.packageRoot()
+        let sourcesRoot = root.appending(component: "Sources", directoryHint: .isDirectory)
 
         // Spec scope (Task 40): deploy/nuc-dev/systemd/** — NOT unrelated
         // packages under deploy/ (e.g. lago/ has a backup timer that is
         // not a broker scheduler and does not violate BR-C-0X).
-        let deployBrokerRoot = root
-            .appendingPathComponent("deploy/nuc-dev", isDirectory: true)
+        let deployBrokerRoot = root.appending(components: "deploy", "nuc-dev", directoryHint: .isDirectory)
 
         var scanned: [URL] = []
         scanned.append(contentsOf: try swiftFiles(under: sourcesRoot))

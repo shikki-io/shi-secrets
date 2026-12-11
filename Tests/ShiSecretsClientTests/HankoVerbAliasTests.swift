@@ -1,5 +1,6 @@
 import CoreKit
 import Foundation
+import HankoMCPKit
 import ShiSecrets
 import ShiSecretsClient
 import ShiSecretsKit
@@ -66,8 +67,8 @@ struct HankoShellTests {
     @Test("MCP refuses every tool without an agent token and never reaches the backend")
     func mcpNeedsToken() async throws {
         let backend = RecordingBackend()
-        let server = HankoMCPServer(hanko: Hanko(backend: backend), hasAgentToken: false)
-        let reply = try #require(await server.handle(try MCPRequest.getSecret(id: 1).line()))
+        let server = try await HankoMCPServer.make(hanko: Hanko(backend: backend), hasAgentToken: false)
+        let reply = try #require(await server.handleMessage(try MCPRequest.getSecret(id: 1).line()))
         let decoded = try JSONDecoder.secrets.decode(MCPReply.self, from: Data(reply.utf8))
         #expect(decoded.result?.isError == true)
         #expect(await backend.calls.isEmpty)
@@ -77,14 +78,14 @@ struct HankoShellTests {
     func mcpReads() async throws {
         let backend = RecordingBackend()
         try await backend.set(name: "ci/token", value: "from-backend")
-        let server = HankoMCPServer(hanko: Hanko(backend: backend), hasAgentToken: true)
+        let server = try await HankoMCPServer.make(hanko: Hanko(backend: backend), hasAgentToken: true)
 
-        let tools = try #require(await server.handle(try MCPRequest(id: 1, method: "tools/list").line()))
-        for tool in ["hanko_list", "hanko_get", "hanko_set", "hanko_delete"] { #expect(tools.contains(tool)) }
+        let tools = try #require(await server.handleMessage(try MCPRequest(id: 1, method: "tools/list").line()))
+        for tool in HankoToolName.allCases { #expect(tools.contains(tool.rawValue)) }
 
-        let reply = try #require(await server.handle(try MCPRequest.getSecret(id: 2).line()))
+        let reply = try #require(await server.handleMessage(try MCPRequest.getSecret(id: 2).line()))
         #expect(reply.contains("from-backend"))
-        #expect(await server.handle(try MCPRequest(id: nil, method: "notifications/initialized").line()) == nil)
+        #expect(await server.handleMessage(try MCPRequest(id: nil, method: "notifications/initialized").line()) == nil)
     }
 
     @Test("hankod runs the core binary beside it, under the build or the installed name")

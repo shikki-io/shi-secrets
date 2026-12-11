@@ -1,3 +1,4 @@
+import CoreKit
 import Crypto
 import Foundation
 @testable import ShiSecretsBrokerd
@@ -49,3 +50,9 @@ public struct StubBootstrapProvider: BootstrapProvider {
 //   let client = InMemoryBWClient()
 //   await client.activate()
 //   await client.seedFakeEntry(name: "...", fields: [...])
+
+/// A path directly under the system temp root: a Unix socket path is limited to 104 bytes,
+/// which the package's scratch directory alone exceeds.
+func shortTemporaryPath(_ name: String) -> String {
+    URL(filePath: PathVocabulary.filesystemRoot).appending(components: "tmp", name).path
+}

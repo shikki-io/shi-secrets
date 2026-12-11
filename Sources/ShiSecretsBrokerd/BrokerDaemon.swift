@@ -300,7 +300,7 @@ public actor BrokerDaemon {
         try await kernel.register(
             id: "secrets.anomaly.listener",
             job: anomalyJob,
-            schedule: .onEvent("shikki.secrets.anomaly"),
+            schedule: .onEvent(SecretsSubject.anomaly.name),
             qos: .hot
         )
         let sweepJob = ConversationSweepJob(engine: engine, activeSessions: activeSessions)
@@ -441,12 +441,6 @@ public actor BrokerDaemon {
             return .deny(.brokerSessionInvalid)
         }
 
-        // W4.2 — caller-type dispatch (BR-H-01).
-        // Local unix callers that are NOT llm-touched get the plaintext back
-        // (bound to the jti from the minted token). MCP / llm-touched callers
-        // always get the safer ephemeralToken path.
-        //
-        // Note: never log plaintext (ShikkiSecretsLogger / BR-G-01).
         let jti = prepared.token.claims.jti
         if wrapped.transport == .unix && !wrapped.llmTouched {
             let secretName = deriveSecretName(from: request.scope)
@@ -711,4 +705,11 @@ public actor BrokerDaemon {
             )
         }
     }
+}
+
+/// The kernel event subjects the broker listens to.
+enum SecretsSubject: String {
+    case anomaly
+
+    var name: String { ["shikki", "secrets", rawValue].joined(separator: ".") }
 }

@@ -2,9 +2,6 @@ import Testing
 @testable import ShiSecretsKit
 import Foundation
 
-// Tests for BR-SM-01, BR-SM-02, BR-SM-03, BR-SM-04, BR-SM-05
-// Spec: features/shi-secrets-session-management-2026-05-21.md §Phase 4
-
 // MARK: - SM-01, SM-02, SM-03 — Keychain storage
 
 // .serialized: tests share a single Keychain service+account; running in parallel
@@ -17,7 +14,7 @@ import Foundation
 // the kagami / swift-test invocation.
 @Suite("Keychain Storage (BR-SM-01/02/03)", .serialized,
     .enabled(
-        if: ProcessInfo.processInfo.environment["SHIKKI_TEST_KEYCHAIN"] == "1",
+        if: SecretsEnvKey.value(.testKeychain) == "1",
         "Set SHIKKI_TEST_KEYCHAIN=1 to run Keychain integration tests"
     )
 )
@@ -193,10 +190,6 @@ struct KeychainStorageStructuralTests {
 
     @Test("SM-05: Client secret — not accepted via CLI argument (structural)")
     func clientSecretNotCLIArg() {
-        // W2 `shi secrets setup` reads the client_secret via hidden stdin
-        // (not a CLI flag). This is a W2 deliverable. W1 structural test
-        // confirms that VaultwardenCredentials has no `init(cliArg:)` surface.
-        // The Codable init is the only public construction path.
         let creds = VaultwardenCredentials(
             clientID: "user.abc",
             clientSecret: "s3cr3t",

@@ -20,6 +20,7 @@
 import ShiSecretsKit
 import CoreKit
 import Foundation
+import ShellKit
 
 ///   start  — check ~/.shikki/bin/shikki-secrets-brokerd; if present, bootstrap the
 ///             launchd plist via `launchctl bootstrap gui/<uid> <plist>`. NEVER call swift build.
@@ -40,7 +41,7 @@ public struct SecretsBrokerdCommand {
     // MARK: - Constants
 
     private var binaryPath: String {
-        "\(NSHomeDirectory())/.shikki/bin/shikki-secrets-brokerd"
+        SecretsPaths.installedBinary("shikki-secrets-brokerd", home: NSHomeDirectory()).path
     }
 
     private var activeLabel: String { BrokerdLaunchPlan.activeLabel(home: NSHomeDirectory()) }
@@ -137,31 +138,18 @@ public struct SecretsBrokerdCommand {
 
     // MARK: - Helpers
 
-    /// Runs a shell command with a timeout (default 30s) and returns its exit code.
-    /// QG-fix: wraps Process() in a Task with timeout watchdog instead of bare
-    /// waitUntilExit() (which can block indefinitely).
+    /// Runs a host command, passes its output through and returns its exit code.
     @discardableResult
     private func shell(_ args: String..., timeoutSeconds: TimeInterval = 30) -> Int32 {
-        let proc = Process() // shi-doctor: process-bypass exempt — manual deadline-poll watchdog for launchctl/env; no TimedShell equivalent for system daemon management
-        proc.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        proc.arguments = Array(args)
         do {
-            try proc.run()
+            let result = try TimedShellExecutor.runBlocking(args, timeout: timeoutSeconds)
+            FileHandle.standardOutput.write(result.stdout)
+            FileHandle.standardError.write(result.stderr)
+            return result.exitCode
         } catch {
-            fputs("ERROR: Failed to start \(args.joined(separator: " ")): \(error)\n", stderr)
-            return 127
+            fputs("ERROR: \(args.joined(separator: " ")) did not run: \(error)\n", stderr)
+            return 1
         }
-        // Timeout watchdog via a background thread — avoids indefinite block.
-        let deadline = Date().addingTimeInterval(timeoutSeconds)
-        while proc.isRunning {
-            if Date() > deadline {
-                proc.terminate()
-                fputs("ERROR: \(args.joined(separator: " ")) timed out after \(Int(timeoutSeconds))s\n", stderr)
-                return 1
-            }
-            Thread.sleep(forTimeInterval: 0.1)
-        }
-        return proc.terminationStatus
     }
 }
 
