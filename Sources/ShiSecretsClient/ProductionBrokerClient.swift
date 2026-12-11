@@ -70,6 +70,17 @@ public actor ProductionBrokerClient: BrokerClient {
         return try decodeResult(result, as: VaultAuditReport.self)
     }
 
+    /// A one-hour, read-only GitHub token minted by the broker.
+    public func issueGitHubReadToken(_ request: GitHubReadRequest) async throws(BrokerClientError) -> GitHubReadToken {
+        let params = BrokerWire.GitHubReadParams(
+            org: request.org.rawValue,
+            repositories: request.repositories,
+            allRepositories: request.repositories == nil ? true : nil
+        )
+        let result = try await call(method: GitHubReadRequest.wireMethod, params: params)
+        return try decodeResult(result, as: GitHubReadToken.self)
+    }
+
     // MARK: - secret.*
 
     public func get(name: String) async throws(BrokerClientError) -> String {
@@ -202,7 +213,8 @@ public actor ProductionBrokerClient: BrokerClient {
         } catch {
             throw BrokerClientError.wireDecodeFailed("could not encode the \(method) parameters: \(error)")
         }
-        if let agentToken, !agentToken.isEmpty, method.hasPrefix("secret.") || method.hasPrefix("agent.") || method == "audit.recent",
+        if let agentToken, !agentToken.isEmpty, method.hasPrefix("secret.") || method.hasPrefix("agent.") || method == "audit.recent"
+            || method == GitHubReadRequest.wireMethod,
            case var .object(object) = params {
             object["agent_token"] = .string(agentToken)
             params = .object(object)
