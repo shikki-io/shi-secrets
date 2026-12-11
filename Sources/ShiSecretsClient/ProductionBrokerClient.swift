@@ -72,13 +72,12 @@ public actor ProductionBrokerClient: BrokerClient {
 
     /// A one-hour, read-only GitHub token minted by the broker.
     public func issueGitHubReadToken(_ request: GitHubReadRequest) async throws(BrokerClientError) -> GitHubReadToken {
-        var params: [String: JSONValue] = ["org": .string(request.org.rawValue)]
-        if let repositories = request.repositories {
-            params["repositories"] = .array(repositories.map { .string($0) })
-        } else {
-            params["all_repositories"] = .bool(true)
-        }
-        let result = try await call(method: GitHubReadRequest.wireMethod, params: .object(params))
+        let params = BrokerWire.GitHubReadParams(
+            org: request.org.rawValue,
+            repositories: request.repositories,
+            allRepositories: request.repositories == nil ? true : nil
+        )
+        let result = try await call(method: GitHubReadRequest.wireMethod, params: params)
         return try decodeResult(result, as: GitHubReadToken.self)
     }
 
