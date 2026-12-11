@@ -1,4 +1,5 @@
 import Testing
+import CoreKit
 @testable import ShiSecretsKit
 import Foundation
 import Crypto
@@ -35,11 +36,27 @@ import Crypto
 
 /// Intercepts HTTPS requests to "mock-vault-unlock.test".
 /// Handles token exchange, prelogin, and cipher list endpoints.
-private final class VaultUnlockMockProtocol: URLProtocol, @unchecked Sendable {
-    // Per-suite state — tests serialized by @Suite(.serialized).
-    nonisolated(unsafe) static var tokenBody: Data?
-    nonisolated(unsafe) static var preloginBody: Data?
-    nonisolated(unsafe) static var ciphersBody: Data = #"{"data":[]}"#.data(using: .utf8)!
+private struct VaultUnlockMockBodies: Sendable {
+    var token: Data?
+    var prelogin: Data?
+    var ciphers = Data(#"{"data":[]}"#.utf8)
+}
+
+private final class VaultUnlockMockProtocol: URLProtocol {
+    private static let bodies = LockedState(VaultUnlockMockBodies())
+
+    static var tokenBody: Data? {
+        get { bodies.withLock { $0.token } }
+        set { bodies.withLock { $0.token = newValue } }
+    }
+    static var preloginBody: Data? {
+        get { bodies.withLock { $0.prelogin } }
+        set { bodies.withLock { $0.prelogin = newValue } }
+    }
+    static var ciphersBody: Data {
+        get { bodies.withLock { $0.ciphers } }
+        set { bodies.withLock { $0.ciphers = newValue } }
+    }
 
     override class func canInit(with request: URLRequest) -> Bool {
         request.url?.host?.hasSuffix("mock-vault-unlock.test") == true

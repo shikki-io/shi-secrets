@@ -163,11 +163,9 @@ public actor VaultwardenClient {
     public private(set) var plaintextFieldsSeen: Int = 0
 
     /// Warn once per process, not once per field — a loop over 40 secrets
-    /// would otherwise bury the message under its own repetition.
-    nonisolated(unsafe) private static var legacyWarningIssued = false
-    static func reportLegacyPlaintext() {
-        guard !legacyWarningIssued else { return }
-        legacyWarningIssued = true
+    /// would otherwise bury the message under its own repetition. A `static let`
+    /// initialiser runs exactly once, so no flag and no lock are needed.
+    private static let legacyPlaintextWarning: Void = {
         FileHandle.standardError.write(Data("""
             ⚠️  shi-secrets: this vault contains PLAINTEXT items.
 
@@ -181,6 +179,10 @@ public actor VaultwardenClient {
                 See docs/vault-encryption.md.
 
             """.utf8))
+    }()
+
+    static func reportLegacyPlaintext() {
+        _ = legacyPlaintextWarning
     }
 
     /// Resolved base URL (config-chain resolution done at init).

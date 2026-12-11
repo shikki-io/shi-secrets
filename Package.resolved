@@ -1,5 +1,5 @@
 {
-  "originHash" : "5b30bc1ad2e2cb8658c1eea200a0b97afcdd899d5ba36335525f2eea25d8cd9c",
+  "originHash" : "79bd39cc880cd8fc17748ceb08f604af8ef458103e144addf493a2bc8cea5155",
   "pins" : [
     {
       "identity" : "async-http-client",
@@ -26,6 +26,15 @@
       "state" : {
         "revision" : "04ebb8ff6424fc01f2c3b665a7e84a83226bfb76",
         "version" : "4.16.2"
+      }
+    },
+    {
+      "identity" : "corekit",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/FJ-Studios/CoreKit.git",
+      "state" : {
+        "revision" : "a481cf5535cea104f9bbda27aa487bd91dfeba98",
+        "version" : "0.20.0"
       }
     },
     {

@@ -1,4 +1,5 @@
 import Testing
+import CoreKit
 @testable import ShiSecretsKit
 import Foundation
 
@@ -16,25 +17,22 @@ import Foundation
 
 // MARK: - Strict mock server
 
-private final class RenewalMockProtocol: URLProtocol, @unchecked Sendable {
-    private static let lock = NSLock()
-    nonisolated(unsafe) private static var issued: [String] = []
-    nonisolated(unsafe) private static var cipherBearers: [String] = []
-    nonisolated(unsafe) private static var failToken = false
-    nonisolated(unsafe) private static var tokenHits = 0
+private struct RenewalServerLog: Sendable {
+    var issued: [String] = []
+    var cipherBearers: [String] = []
+    var failToken = false
+    var tokenHits = 0
+}
 
-    static func reset() {
-        lock.lock(); defer { lock.unlock() }
-        issued = []
-        cipherBearers = []
-        failToken = false
-        tokenHits = 0
-    }
-    static func failTokenEndpoint(_ on: Bool) { lock.lock(); failToken = on; lock.unlock() }
+private final class RenewalMockProtocol: URLProtocol {
+    private static let log = LockedState(RenewalServerLog())
+
+    static func reset() { log.withLock { $0 = RenewalServerLog() } }
+    static func failTokenEndpoint(_ on: Bool) { log.withLock { $0.failToken = on } }
     /// Every hit on the token endpoint, successful or not.
-    static var tokenRequests: Int { lock.lock(); defer { lock.unlock() }; return tokenHits }
-    static var issuedTokens: [String] { lock.lock(); defer { lock.unlock() }; return issued }
-    static var bearersSeenByCipherEndpoint: [String] { lock.lock(); defer { lock.unlock() }; return cipherBearers }
+    static var tokenRequests: Int { log.withLock { $0.tokenHits } }
+    static var issuedTokens: [String] { log.withLock { $0.issued } }
+    static var bearersSeenByCipherEndpoint: [String] { log.withLock { $0.cipherBearers } }
 
     override class func canInit(with request: URLRequest) -> Bool {
         request.url?.host?.hasSuffix("mock-vault-renewal.test") == true
@@ -47,7 +45,10 @@ private final class RenewalMockProtocol: URLProtocol, @unchecked Sendable {
         var body = Data()
 
         if path.hasSuffix("connect/token") {
-            Self.lock.lock(); Self.tokenHits += 1; let failing = Self.failToken; Self.lock.unlock()
+            let failing = Self.log.withLock { log -> Bool in
+                log.tokenHits += 1
+                return log.failToken
+            }
             if failing {
                 let resp = HTTPURLResponse(url: request.url!, statusCode: 503, httpVersion: "HTTP/1.1", headerFields: nil)!
                 client?.urlProtocol(self, didReceive: resp, cacheStoragePolicy: .notAllowed)
@@ -56,15 +57,15 @@ private final class RenewalMockProtocol: URLProtocol, @unchecked Sendable {
                 return
             }
             let fresh = "issued-\(UUID().uuidString)"
-            Self.lock.lock(); Self.issued.append(fresh); Self.lock.unlock()
+            Self.log.withLock { $0.issued.append(fresh) }
             body = Data(#"{"access_token":"\#(fresh)","expires_in":7200,"token_type":"Bearer"}"#.utf8)
         } else if path.hasSuffix("/ciphers") {
             let auth = request.value(forHTTPHeaderField: "Authorization") ?? ""
             let bearer = auth.hasPrefix("Bearer ") ? String(auth.dropFirst("Bearer ".count)) : auth
-            Self.lock.lock()
-            Self.cipherBearers.append(bearer)
-            let known = Self.issued.contains(bearer)
-            Self.lock.unlock()
+            let known = Self.log.withLock { log -> Bool in
+                log.cipherBearers.append(bearer)
+                return log.issued.contains(bearer)
+            }
             if known {
                 body = Data(#"{"data":[]}"#.utf8)
             } else {
