@@ -41,13 +41,11 @@ public actor VaultAutoUnlocker {
     public func unlockIfLocked() async -> Outcome {
         if await bw.isVaultUnlocked { return .alreadyUnlocked }
         let entry: MasterPasswordEntry?
-        do {
+        do throws(MasterPasswordStoreError) {
             entry = try await store.read()
-        } catch let error as MasterPasswordStoreError {
+        } catch {
             if case .gateDenied(let why) = error { return .gateDenied(why) }
             return .failed(error.description)
-        } catch {
-            return .failed("\(error)")
         }
         guard let entry else { return .noStoredPassword }
         do {

@@ -64,9 +64,12 @@ public struct AppleKeychainCustody: VaultKeyCustody, Sendable {
     ///   - The binary lacks keychain-access-groups (memory-only mode).
     ///   - No item exists yet (first run or after a clear).
     /// Throws on unexpected Keychain errors (malformed data, etc.).
-    public func load() async throws -> SymmetricKeyPair? {
+    public func load() async throws(VaultKeyCustodyError) -> SymmetricKeyPair? {
         if memoryOnlyReason != nil { return nil }
-        guard let data = try keychain.read(service: service, account: account, accessGroup: accessGroup) else {
+        let stored = try VaultKeyCustodyError.mapping {
+            try keychain.read(service: service, account: account, accessGroup: accessGroup)
+        }
+        guard let data = stored else {
             return nil
         }
         return try deserializeVaultKeyPair(data)
@@ -75,18 +78,20 @@ public struct AppleKeychainCustody: VaultKeyCustody, Sendable {
     /// Persist the vault key in the data-protection Keychain.
     ///
     /// No-op when the binary lacks keychain-access-groups (memory-only mode).
-    public func store(_ keys: SymmetricKeyPair) async throws {
+    public func store(_ keys: SymmetricKeyPair) async throws(VaultKeyCustodyError) {
         if memoryOnlyReason != nil { return }
-        try keychain.write(
-            serializeVaultKeyPair(keys), service: service, account: account, accessGroup: accessGroup
-        )
+        try VaultKeyCustodyError.mapping {
+            try keychain.write(
+                serializeVaultKeyPair(keys), service: service, account: account, accessGroup: accessGroup
+            )
+        }
     }
 
     /// Delete the vault key item. No-op if the item does not exist.
     ///
     /// Does NOT check availability — BR-06 vault.lock must not be blocked by
     /// a missing entitlement or an unreachable Keychain.
-    public func clear() async throws {
+    public func clear() async throws(VaultKeyCustodyError) {
         keychain.delete(service: service, account: account, accessGroup: accessGroup)
     }
 
@@ -106,19 +111,19 @@ public struct AppleKeychainCustody: VaultKeyCustody, Sendable {
 public struct AppleKeychainCustody: VaultKeyCustody, Sendable {
     public init() {}
 
-    public func load() async throws -> SymmetricKeyPair? {
+    public func load() async throws(VaultKeyCustodyError) -> SymmetricKeyPair? {
         throw VaultKeyCustodyError.tpmUnavailable(
             reason: "Apple Keychain not available on this platform"
         )
     }
 
-    public func store(_ keys: SymmetricKeyPair) async throws {
+    public func store(_ keys: SymmetricKeyPair) async throws(VaultKeyCustodyError) {
         throw VaultKeyCustodyError.tpmUnavailable(
             reason: "Apple Keychain not available on this platform"
         )
     }
 
-    public func clear() async throws {
+    public func clear() async throws(VaultKeyCustodyError) {
         throw VaultKeyCustodyError.tpmUnavailable(
             reason: "Apple Keychain not available on this platform"
         )

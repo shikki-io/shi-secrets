@@ -444,13 +444,13 @@ public actor BrokerDaemon {
         let jti = prepared.token.claims.jti
         if wrapped.transport == .unix && !wrapped.llmTouched {
             let secretName = deriveSecretName(from: request.scope)
-            do {
-                let fields = try await bwClient.get(name: secretName)
+            switch await bwClient.fields(named: secretName) {
+            case let .success(fields):
                 if let plaintext = fields["value"], !plaintext.isEmpty {
                     return .boundPlaintext(jti: jti, plaintext: plaintext)
                 }
                 // Vault entry missing or empty field — fall through to token.
-            } catch {
+            case let .failure(error):
                 // Locked / logged out is an expected state the operator must
                 // fix: refuse with a named reason instead of handing back a
                 // token the unix client cannot use. Revoke the minted jti.

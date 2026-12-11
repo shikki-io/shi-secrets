@@ -49,7 +49,7 @@ public struct EntitlementConfig: Sendable, Codable, Equatable {
         bytes: Data,
         signature: Data,
         pub: Curve25519.Signing.PublicKey
-    ) throws -> EntitlementConfig {
+    ) throws(LoadError) -> EntitlementConfig {
         guard pub.isValidSignature(signature, for: bytes) else {
             throw LoadError.signatureMismatch
         }

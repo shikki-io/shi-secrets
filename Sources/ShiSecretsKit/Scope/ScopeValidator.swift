@@ -40,7 +40,7 @@ public struct ScopeValidator: Sendable {
 
     public let allowlist: [String]
 
-    public init(allowlist: [String]) throws {
+    public init(allowlist: [String]) throws(ValidationError) {
         // Sanity: every allowlisted pattern itself must be glob-safe.
         for entry in allowlist {
             for ch in entry where Self.forbiddenRegexCharacters.contains(ch) {
@@ -57,7 +57,7 @@ public struct ScopeValidator: Sendable {
     ///   - `**`  matches any scope at any depth.
     ///   - `*`   matches one path segment (no `/` characters).
     ///   - All other characters are matched literally.
-    public func validate(pattern: String) throws {
+    public func validate(pattern: String) throws(ValidationError) {
         if pattern.count > Self.maxScopeLength {
             throw ValidationError.scopeTooLong(length: pattern.count)
         }

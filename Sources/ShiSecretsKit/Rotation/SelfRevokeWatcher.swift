@@ -53,7 +53,7 @@ public actor SelfRevokeWatcher {
     /// Accept a narrow discovery token into the watcher's book. Rejects
     /// broad-scope, long-TTL, or write-op tokens — these must go through
     /// the ordinary broker path with full audit + dies_at ceiling.
-    public func watch(entry: Entry) throws {
+    public func watch(entry: Entry) throws(WatchError) {
         let depth = Self.scopeDepth(entry.scope)
         guard depth >= Self.minScopeDepth else {
             throw WatchError.tooBroadScope(depth: depth)

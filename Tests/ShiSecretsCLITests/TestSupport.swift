@@ -43,20 +43,20 @@ actor RecordingBrokerClient: BrokerClient {
     func setNextRotationResult(_ r: RotationResult) { nextRotationResult = r }
     func setRevokeAllBotsResponse(_ r: RevokeAllBotsResult) { revokeAllBotsResponse = r }
 
-    nonisolated func get(name: String) async throws -> String {
+    nonisolated func get(name: String) async throws(BrokerClientError) -> String {
         await logGet(name)
         return await readPlaintext(name)
     }
     private func logGet(_ name: String) { getCalls.append(GetCall(name: name)) }
     private func readPlaintext(_ name: String) -> String { plaintexts[name] ?? "" }
 
-    nonisolated func list(filter: String?) async throws -> [VaultEntryRef] {
+    nonisolated func list(filter: String?) async throws(BrokerClientError) -> [VaultEntryRef] {
         _ = filter
         return await snapshotListings()
     }
     private func snapshotListings() -> [VaultEntryRef] { listings }
 
-    nonisolated func set(name: String, value: String) async throws {
+    nonisolated func set(name: String, value: String) async throws(BrokerClientError) {
         await logSet(name: name, value: value)
     }
     private func logSet(name: String, value: String) {
@@ -65,7 +65,7 @@ actor RecordingBrokerClient: BrokerClient {
     }
 
     var deleteCalls: [String] = []
-    nonisolated func delete(name: String) async throws {
+    nonisolated func delete(name: String) async throws(BrokerClientError) {
         await logDelete(name)
     }
     private func logDelete(_ name: String) {
@@ -73,7 +73,7 @@ actor RecordingBrokerClient: BrokerClient {
         plaintexts.removeValue(forKey: name)
     }
 
-    nonisolated func rotate(name: String) async throws -> RotationResult {
+    nonisolated func rotate(name: String) async throws(BrokerClientError) -> RotationResult {
         return await internalRotate(name: name)
     }
     private func internalRotate(name: String) -> RotationResult {
@@ -88,14 +88,14 @@ actor RecordingBrokerClient: BrokerClient {
         )
     }
 
-    nonisolated func revoke(jti: String) async throws {
+    nonisolated func revoke(jti: String) async throws(BrokerClientError) {
         await internalRevoke(jti)
     }
     private func internalRevoke(_ jti: String) {
         revokeCalls.append(RevokeCall(jti: jti))
     }
 
-    nonisolated func revokeAllBots(dryRun: Bool, force: Bool) async throws -> RevokeAllBotsResult {
+    nonisolated func revokeAllBots(dryRun: Bool, force: Bool) async throws(BrokerClientError) -> RevokeAllBotsResult {
         return await internalRevokeAllBots(dryRun: dryRun, force: force)
     }
     private func internalRevokeAllBots(dryRun: Bool, force: Bool) -> RevokeAllBotsResult {
@@ -106,7 +106,7 @@ actor RecordingBrokerClient: BrokerClient {
     // Item #9 — signed-envelope variant. Recording-only; tests that
     // need a full verify path drive `AdminActionVerifier` directly.
     var revokeAllBotsSignedCalls: [SignedAdminAction] = []
-    nonisolated func revokeAllBotsSigned(_ signed: SignedAdminAction) async throws -> RevokeAllBotsResult {
+    nonisolated func revokeAllBotsSigned(_ signed: SignedAdminAction) async throws(BrokerClientError) -> RevokeAllBotsResult {
         return await internalRevokeAllBotsSigned(signed)
     }
     private func internalRevokeAllBotsSigned(_ signed: SignedAdminAction) -> RevokeAllBotsResult {
@@ -114,7 +114,7 @@ actor RecordingBrokerClient: BrokerClient {
         return revokeAllBotsResponse
     }
 
-    nonisolated func blastRadius(jti: String) async throws -> BlastRadiusReport {
+    nonisolated func blastRadius(jti: String) async throws(BrokerClientError) -> BlastRadiusReport {
         return await internalBlastRadius(jti: jti)
     }
     private func internalBlastRadius(jti: String) -> BlastRadiusReport {
@@ -122,24 +122,24 @@ actor RecordingBrokerClient: BrokerClient {
             ?? BlastRadiusReport(rootJti: jti, sub: "?", scope: "?", dependents: [])
     }
 
-    nonisolated func recentAudit(hours: Int) async throws -> [AuditRow] {
+    nonisolated func recentAudit(hours: Int) async throws(BrokerClientError) -> [AuditRow] {
         _ = hours
         return []
     }
 
-    nonisolated func seamsRows() async throws -> [SeamsWriter.Row] {
+    nonisolated func seamsRows() async throws(BrokerClientError) -> [SeamsWriter.Row] {
         return await snapshotSeams()
     }
     private func snapshotSeams() -> [SeamsWriter.Row] { seamRows }
 
     // vault.* stubs — RecordingBrokerClient exercises CLI rendering;
     /// vault unlock/lock/simulate/reencrypt are not exercised in the existing CLI test suite.
-    nonisolated func vaultUnlock(masterPassword: String, email: String) async throws {}
-    nonisolated func vaultStatus() async throws -> VaultStatus { VaultStatus(locked: false) }
-    nonisolated func vaultLock() async throws {}
-    nonisolated func simulateDeviceLock() async throws {}
-    nonisolated func simulateDeviceUnlock() async throws {}
-    nonisolated func vaultReencrypt() async throws -> VaultReencryptResult { VaultReencryptResult(count: 0, failures: [:]) }
+    nonisolated func vaultUnlock(masterPassword: String, email: String) async throws(BrokerClientError) {}
+    nonisolated func vaultStatus() async throws(BrokerClientError) -> VaultStatus { VaultStatus(locked: false) }
+    nonisolated func vaultLock() async throws(BrokerClientError) {}
+    nonisolated func simulateDeviceLock() async throws(BrokerClientError) {}
+    nonisolated func simulateDeviceUnlock() async throws(BrokerClientError) {}
+    nonisolated func vaultReencrypt() async throws(BrokerClientError) -> VaultReencryptResult { VaultReencryptResult(count: 0, failures: [:]) }
 }
 
 // Fixed-clock helper for footer snapshots.

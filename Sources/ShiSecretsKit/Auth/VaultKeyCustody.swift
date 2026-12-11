@@ -15,13 +15,17 @@ import Foundation
 ///
 /// Also: AppleKeychainCustody (kSecAttrAccessibleWhenUnlockedThisDeviceOnly).
 /// Also: SystemdCredsCustody (systemd-creds + TPM2).
-public enum VaultKeyCustodyError: Error, Sendable, Equatable, CustomStringConvertible {
+public enum VaultKeyCustodyError: LocalizedError, Sendable, Equatable, CustomStringConvertible {
     /// Stored bytes could not be decoded into a SymmetricKeyPair.
     case malformedData(expectedBytes: Int, gotBytes: Int)
     /// Linux: no TPM2 available; refusing plaintext fallback.
     case tpmUnavailable(reason: String)
     /// macOS: data protection keychain unavailable — staying memory-only.
     case dataProtectionUnavailable
+    /// The backing file or Keychain call failed.
+    case storageFailed(String)
+
+    public var errorDescription: String? { description }
 
     public var description: String {
         switch self {
@@ -31,6 +35,19 @@ public enum VaultKeyCustodyError: Error, Sendable, Equatable, CustomStringConver
             return "vault key custody: no TPM2 (\(r)) — refusing memory-only fallback (BR-05)"
         case .dataProtectionUnavailable:
             return "vault key custody: data protection keychain unavailable — staying memory-only (BR-02)"
+        case .storageFailed(let detail):
+            return "vault key custody: storage failed (\(detail))"
+        }
+    }
+
+    /// Runs a storage call and reports its failure as a custody error.
+    static func mapping<T>(_ body: () throws -> T) throws(VaultKeyCustodyError) -> T {
+        do {
+            return try body()
+        } catch let error as VaultKeyCustodyError {
+            throw error
+        } catch {
+            throw .storageFailed("\(error)")
         }
     }
 }
@@ -47,13 +64,13 @@ public enum VaultKeyCustodyError: Error, Sendable, Equatable, CustomStringConver
 ///   - `SystemdCredsCustody`        — systemd-creds + TPM2
 public protocol VaultKeyCustody: Sendable {
     /// Load the persisted key pair. Returns `nil` when no key is stored.
-    func load() async throws -> SymmetricKeyPair?
+    func load() async throws(VaultKeyCustodyError) -> SymmetricKeyPair?
 
     /// Persist the key pair. Called immediately after a successful unlock.
-    func store(_ keys: SymmetricKeyPair) async throws
+    func store(_ keys: SymmetricKeyPair) async throws(VaultKeyCustodyError)
 
     /// Delete the persisted key. Called by vault.lock. No-op if absent.
-    func clear() async throws
+    func clear() async throws(VaultKeyCustodyError)
 
     /// Human-readable custody name for vault.status reporting.
     var custodyDescription: String { get }
@@ -68,7 +85,7 @@ public func serializeVaultKeyPair(_ pair: SymmetricKeyPair) -> Data {
 }
 
 /// Decode a SymmetricKeyPair from 64 raw bytes.
-public func deserializeVaultKeyPair(_ data: Data) throws -> SymmetricKeyPair {
+public func deserializeVaultKeyPair(_ data: Data) throws(VaultKeyCustodyError) -> SymmetricKeyPair {
     guard data.count == 64 else {
         throw VaultKeyCustodyError.malformedData(expectedBytes: 64, gotBytes: data.count)
     }
@@ -96,30 +113,32 @@ public struct FileBackedVaultKeyCustody: VaultKeyCustody, Sendable {
         self.fileURL = fileURL
     }
 
-    public func load() async throws -> SymmetricKeyPair? {
+    public func load() async throws(VaultKeyCustodyError) -> SymmetricKeyPair? {
         let path = fileURL.path
         guard FileManager.default.fileExists(atPath: path) else { return nil }
-        let data = try Data(contentsOf: fileURL, options: [])
+        let data = try VaultKeyCustodyError.mapping { try Data(contentsOf: fileURL, options: []) }
         guard !data.isEmpty else { return nil }
         return try deserializeVaultKeyPair(data)
     }
 
-    public func store(_ keys: SymmetricKeyPair) async throws {
+    public func store(_ keys: SymmetricKeyPair) async throws(VaultKeyCustodyError) {
         let data = serializeVaultKeyPair(keys)
         let dir = fileURL.deletingLastPathComponent()
-        try FileManager.default.createDirectory(
-            at: dir, withIntermediateDirectories: true, attributes: nil
-        )
-        try data.write(to: fileURL, options: .atomic)
-        try FileManager.default.setAttributes(
-            [.posixPermissions: NSNumber(value: 0o600)],
-            ofItemAtPath: fileURL.path
-        )
+        try VaultKeyCustodyError.mapping {
+            try FileManager.default.createDirectory(
+                at: dir, withIntermediateDirectories: true, attributes: nil
+            )
+            try data.write(to: fileURL, options: .atomic)
+            try FileManager.default.setAttributes(
+                [.posixPermissions: NSNumber(value: 0o600)],
+                ofItemAtPath: fileURL.path
+            )
+        }
     }
 
-    public func clear() async throws {
+    public func clear() async throws(VaultKeyCustodyError) {
         guard FileManager.default.fileExists(atPath: fileURL.path) else { return }
-        try FileManager.default.removeItem(at: fileURL)
+        try VaultKeyCustodyError.mapping { try FileManager.default.removeItem(at: fileURL) }
     }
 
     public var custodyDescription: String {
@@ -140,11 +159,11 @@ public actor InMemoryVaultKeyCustody: VaultKeyCustody {
 
     public init() {}
 
-    public func load() async throws -> SymmetricKeyPair? { stored }
+    public func load() async throws(VaultKeyCustodyError) -> SymmetricKeyPair? { stored }
 
-    public func store(_ keys: SymmetricKeyPair) async throws { stored = keys }
+    public func store(_ keys: SymmetricKeyPair) async throws(VaultKeyCustodyError) { stored = keys }
 
-    public func clear() async throws { stored = nil }
+    public func clear() async throws(VaultKeyCustodyError) { stored = nil }
 
     public nonisolated var custodyDescription: String { "memory (test only)" }
 }

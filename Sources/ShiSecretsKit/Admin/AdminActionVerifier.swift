@@ -58,7 +58,7 @@ public actor AdminActionVerifier {
     /// Verify a `SignedAdminAction`. Throws `VerifyError` on any
     /// refusal; returns the action kind on success + records the
     /// nonce so a second presentation is rejected with `.replay`.
-    public func verify(_ signed: SignedAdminAction) throws -> AdminAction.ActionKind {
+    public func verify(_ signed: SignedAdminAction) throws(VerifyError) -> AdminAction.ActionKind {
         let envelope = signed.envelope
 
         // 1. Domain check — cheap + deterministic; do it first so a
