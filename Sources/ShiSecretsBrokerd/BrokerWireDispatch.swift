@@ -227,16 +227,13 @@ public actor BrokerWireDispatcher {
 
     /// The bearer token a request carried in `params.agent_token`, if any.
     static func agentToken(in params: JSONValue?) -> String? {
-        guard case let .object(obj)? = params, case let .string(token)? = obj["agent_token"] else { return nil }
-        return token
+        (try? params?.decoded(as: BrokerWire.AgentTokenField.self))?.agentToken
     }
 
     /// The secret a request names: `params.name`, else `params.scope`.
     static func secretName(in params: JSONValue?) -> String? {
-        guard case let .object(obj)? = params else { return nil }
-        if case let .string(name)? = obj["name"] { return name }
-        if case let .string(scope)? = obj["scope"] { return scope }
-        return nil
+        if let named = try? params?.decoded(as: BrokerWire.NameParams.self) { return named.name }
+        return (try? params?.decoded(as: BrokerWire.ScopeField.self))?.scope
     }
 
     // MARK: - agent.add / agent.list / agent.revoke
@@ -248,20 +245,17 @@ public actor BrokerWireDispatcher {
     private func dispatchAgentAdd(_ request: WireRequest, peerUid: UInt32) async -> WireResponse {
         if let denied = await requireOwner(request, peerUid: peerUid) { return denied }
         guard let rbac else { return WireResponse.methodNotFound(id: request.id, method: request.method) }
-        guard case let .object(obj)? = request.params, case let .string(name)? = obj["name"],
-              case let .array(rawScopes)? = obj["scopes"] else {
+        let params: BrokerWire.AgentAddParams
+        do {
+            params = try decodeParams(BrokerWire.AgentAddParams.self, from: request.params)
+        } catch {
             return WireResponse(id: request.id, error: WireError(
-                code: WireErrorCode.invalidParams, message: "agent.add needs name, scopes, ttl_seconds"
+                code: WireErrorCode.invalidParams, message: "agent.add needs name, scopes, ttl_seconds: \(error)"
             ))
         }
-        let scopes = rawScopes.compactMap { value -> String? in
-            if case let .string(scope) = value { return scope }
-            return nil
-        }
-        var ttl: TimeInterval = 3600
-        if case let .int(seconds)? = obj["ttl_seconds"] { ttl = TimeInterval(seconds) }
-        var role: AgentRole = .agent
-        if case let .string(raw)? = obj["role"], let parsed = AgentRole(rawValue: raw) { role = parsed }
+        let name = params.name
+        let ttl = TimeInterval(params.ttlSeconds ?? 3600)
+        let role = params.role.flatMap(AgentRole.init(rawValue:)) ?? .agent
         do {
             try await rbac.presenceGate.authenticate(reason: "Create shikki \(role.rawValue) '\(name)'")
         } catch {
@@ -270,14 +264,14 @@ public actor BrokerWireDispatcher {
             ))
         }
         do {
-            let issued = try await rbac.registry.add(name: name, role: role, scopes: scopes, ttl: ttl)
-            return WireResponse(id: request.id, result: .object([
-                "name": .string(issued.identity.name),
-                "role": .string(issued.identity.role.rawValue),
-                "scopes": .array(issued.identity.scopes.map { .string($0) }),
-                "expires_at": .string(ISO8601DateFormatter().string(from: issued.identity.expiresAt)),
-                "token": .string(issued.token),
-            ]))
+            let issued = try await rbac.registry.add(name: name, role: role, scopes: params.scopes, ttl: ttl)
+            return try reply(request, BrokerWire.IssuedAgent(
+                name: issued.identity.name,
+                role: issued.identity.role.rawValue,
+                scopes: issued.identity.scopes,
+                expiresAt: issued.identity.expiresAt,
+                token: issued.token
+            ))
         } catch {
             return WireResponse(id: request.id, error: WireError(
                 code: WireErrorCode.invalidParams, message: "\(error)"
@@ -290,27 +284,33 @@ public actor BrokerWireDispatcher {
         if let denied = await requireOwner(request, peerUid: peerUid) { return denied }
         guard let rbac else { return WireResponse.methodNotFound(id: request.id, method: request.method) }
         let now = Date()
-        let rows = await rbac.registry.list().map { identity -> JSONValue in
-            .object([
-                "name": .string(identity.name),
-                "role": .string(identity.role.rawValue),
-                "scopes": .array(identity.scopes.map { .string($0) }),
-                "expires_at": .string(ISO8601DateFormatter().string(from: identity.expiresAt)),
-                "active": .bool(identity.revokedAt == nil && identity.expiresAt > now),
-            ])
+        let agents = await rbac.registry.list().map { identity in
+            BrokerWire.Agent(
+                name: identity.name,
+                role: identity.role.rawValue,
+                scopes: identity.scopes,
+                expiresAt: identity.expiresAt,
+                active: identity.revokedAt == nil && identity.expiresAt > now
+            )
         }
-        return WireResponse(id: request.id, result: .object([
-            "mode": .string(rbac.mode.rawValue),
-            "agents": .array(rows),
-        ]))
+        do {
+            return try reply(request, BrokerWire.AgentList(mode: rbac.mode.rawValue, agents: agents))
+        } catch {
+            return WireResponse(id: request.id, error: WireError(
+                code: WireErrorCode.internalError, message: "agent.list failed: \(error)"
+            ))
+        }
     }
 
     private func dispatchAgentRevoke(_ request: WireRequest, peerUid: UInt32) async -> WireResponse {
         if let denied = await requireOwner(request, peerUid: peerUid) { return denied }
         guard let rbac else { return WireResponse.methodNotFound(id: request.id, method: request.method) }
-        guard case let .object(obj)? = request.params, case let .string(name)? = obj["name"] else {
+        let name: String
+        do {
+            name = try decodeParams(BrokerWire.NameParams.self, from: request.params).name
+        } catch {
             return WireResponse(id: request.id, error: WireError(
-                code: WireErrorCode.invalidParams, message: "agent.revoke needs name"
+                code: WireErrorCode.invalidParams, message: "agent.revoke needs name: \(error)"
             ))
         }
         do {
@@ -322,7 +322,7 @@ public actor BrokerWireDispatcher {
         }
         do {
             let revoked = try await rbac.registry.revoke(name: name)
-            return WireResponse(id: request.id, result: .object(["revoked": .bool(revoked)]))
+            return try reply(request, BrokerWire.Revocation(revoked: revoked))
         } catch {
             return WireResponse(id: request.id, error: WireError(
                 code: WireErrorCode.internalError,
@@ -337,17 +337,22 @@ public actor BrokerWireDispatcher {
     /// rbac enforce. Rows hold reference names only, never a value.
     private func dispatchAuditRecent(_ request: WireRequest, peerUid: UInt32) async -> WireResponse {
         if let denied = await requireOwner(request, peerUid: peerUid) { return denied }
-        let rows = await daemon.audit.all().suffix(100).map { row -> JSONValue in
-            var object: [String: JSONValue] = [
-                "ts": .string(ISO8601DateFormatter().string(from: row.ts)),
-                "secret_name": .string(row.secretName),
-                "allow": .string(row.allow.rawValue),
-                "token_jti": .string(row.tokenJti),
-            ]
-            if let reason = row.reason { object["reason"] = .string(reason.rawValue) }
-            return .object(object)
+        let rows = await daemon.audit.all().suffix(100).map { row in
+            BrokerWire.AuditEntry(
+                ts: row.ts,
+                secretName: row.secretName,
+                allow: row.allow.rawValue,
+                tokenJti: row.tokenJti,
+                reason: row.reason?.rawValue
+            )
         }
-        return WireResponse(id: request.id, result: .object(["rows": .array(Array(rows))]))
+        do {
+            return try reply(request, BrokerWire.AuditEntries(rows: rows))
+        } catch {
+            return WireResponse(id: request.id, error: WireError(
+                code: WireErrorCode.internalError, message: "audit.recent failed: \(error)"
+            ))
+        }
     }
 
     /// Read-only vault counts. Never an item name.
@@ -395,13 +400,9 @@ public actor BrokerWireDispatcher {
         // CRIT-2: gate on owner identity before any mutation.
         if let denied = await requireOwner(request, peerUid: peerUid) { return denied }
 
-        struct SetParams: Decodable {
-            let name: String
-            let value: String
-        }
-        let params: SetParams
+        let params: BrokerWire.SetSecretParams
         do {
-            params = try decodeParams(SetParams.self, from: request.params)
+            params = try decodeParams(BrokerWire.SetSecretParams.self, from: request.params)
         } catch {
             return WireResponse(id: request.id, error: WireError(
                 code: WireErrorCode.invalidParams,
@@ -432,7 +433,7 @@ public actor BrokerWireDispatcher {
                 reason: nil,
                 llmTouched: false
             ))
-            return WireResponse(id: request.id, result: .object(["ok": .bool(true)]))
+            return acknowledge(request)
         } catch {
             // Locked / logged-out is an expected state: named code + remedy.
             if let auth = VaultAuthRequired.classifyBroker(error) {
@@ -451,13 +452,10 @@ public actor BrokerWireDispatcher {
         // CRIT-2: gate on owner identity — listing is a read op but exposes all names.
         if let denied = await requireOwner(request, peerUid: peerUid) { return denied }
 
-        struct ListParams: Decodable {
-            let filter: String?
-        }
         // params is optional for list — default to no filter.
         let filter: String?
         if let p = request.params {
-            filter = (try? decodeParams(ListParams.self, from: p))?.filter
+            filter = (try? decodeParams(BrokerWire.ListParams.self, from: p))?.filter
         } else {
             filter = nil
         }
@@ -490,9 +488,8 @@ public actor BrokerWireDispatcher {
             //   rotationDue  = +7 days (warm tier baseline)
             let now = Date()
             let sevenDaysFromNow = now.addingTimeInterval(7 * 24 * 3600)
-            let encoder = JSONEncoder.secretsISO8601
-            let items: [JSONValue] = try filtered.map { name in
-                let ref = VaultEntryRef(
+            let refs = filtered.map { name in
+                VaultEntryRef(
                     name: name,
                     scope: "default",
                     tier: .warm,
@@ -500,8 +497,6 @@ public actor BrokerWireDispatcher {
                     lastRotated: Date(timeIntervalSince1970: 0),
                     rotationDue: sevenDaysFromNow
                 )
-                let data = try encoder.encode(ref)
-                return try JSONDecoder.secrets.decode(JSONValue.self, from: data)
             }
             // CRIT-2: audit list access.
             _ = try? await daemon.audit.append(.init(
@@ -515,7 +510,7 @@ public actor BrokerWireDispatcher {
                 reason: nil,
                 llmTouched: false
             ))
-            return WireResponse(id: request.id, result: .array(items))
+            return try reply(request, refs)
         } catch {
             // Locked / logged-out is an expected state: named code + remedy.
             if let auth = VaultAuthRequired.classifyBroker(error) {
@@ -534,12 +529,9 @@ public actor BrokerWireDispatcher {
         // CRIT-2: gate on owner identity before any mutation.
         if let denied = await requireOwner(request, peerUid: peerUid) { return denied }
 
-        struct DeleteParams: Decodable {
-            let name: String
-        }
-        let params: DeleteParams
+        let params: BrokerWire.NameParams
         do {
-            params = try decodeParams(DeleteParams.self, from: request.params)
+            params = try decodeParams(BrokerWire.NameParams.self, from: request.params)
         } catch {
             return WireResponse(id: request.id, error: WireError(
                 code: WireErrorCode.invalidParams,
@@ -567,7 +559,7 @@ public actor BrokerWireDispatcher {
                 reason: nil,
                 llmTouched: false
             ))
-            return WireResponse(id: request.id, result: .object(["ok": .bool(true)]))
+            return acknowledge(request)
         } catch {
             // Locked / logged-out is an expected state: named code + remedy.
             if let auth = VaultAuthRequired.classifyBroker(error) {
@@ -649,13 +641,9 @@ public actor BrokerWireDispatcher {
         // Gate: only the broker owner may unlock the vault.
         if let denied = await requireOwner(request, peerUid: peerUid) { return denied }
 
-        struct UnlockParams: Decodable {
-            let masterPassword: String
-            let email: String
-        }
-        let params: UnlockParams
+        let params: BrokerWire.UnlockParams
         do {
-            params = try decodeParams(UnlockParams.self, from: request.params)
+            params = try decodeParams(BrokerWire.UnlockParams.self, from: request.params)
         } catch {
             return WireResponse(id: request.id, error: WireError(
                 code: WireErrorCode.invalidParams,
@@ -672,7 +660,7 @@ public actor BrokerWireDispatcher {
             // surfaces that failure HERE rather than letting the CLI print
             // "Vault unlocked." while later calls silently fail.
             _ = try await daemon.bwClient.list()
-            return WireResponse(id: request.id, result: .object(["ok": .bool(true)]))
+            return acknowledge(request)
         } catch {
             // Surface the failure clearly; do NOT echo the password back.
             if let auth = VaultAuthRequired.classifyBroker(error), auth.kind == .notLoggedIn,
@@ -696,7 +684,7 @@ public actor BrokerWireDispatcher {
         if let denied = await requireOwner(request, peerUid: peerUid) { return denied }
         do {
             try await daemon.bwClient.lock()
-            return WireResponse(id: request.id, result: .object(["ok": .bool(true)]))
+            return acknowledge(request)
         } catch {
             return WireResponse(id: request.id, error: WireError(
                 code: WireErrorCode.internalError,
@@ -719,7 +707,7 @@ public actor BrokerWireDispatcher {
             ))
         }
         src.fireLock()
-        return WireResponse(id: request.id, result: .object(["ok": .bool(true)]))
+        return acknowledge(request)
     }
 
     /// Fire a simulated screen-unlock event. Only available in --dry-run mode.
@@ -732,7 +720,7 @@ public actor BrokerWireDispatcher {
             ))
         }
         src.fireUnlock()
-        return WireResponse(id: request.id, result: .object(["ok": .bool(true)]))
+        return acknowledge(request)
     }
 
     // MARK: - vault.status (feat/vault-unlock-2026-11-01)
@@ -746,16 +734,19 @@ public actor BrokerWireDispatcher {
         let unlocked = await daemon.bwClient.isVaultUnlocked
         let reason  = await daemon.bwClient.lockReason
         let backend = await daemon.bwClient.custodyBackend
-        var result: [String: JSONValue] = ["locked": .bool(!unlocked)]
-        if let reason  { result["reason"]  = .string(reason) }
-        if let backend { result["backend"] = .string(backend) }
         let heartbeat = await daemon.kernel.rotationHeartbeat()
-        var rotation: [String: JSONValue] = ["scheduled_jobs": .int(Int64(heartbeat.scheduledJobs))]
-        if let lastRun = heartbeat.lastRun { rotation["last_run"] = .string(ISO8601DateFormatter().string(from: lastRun)) }
-        if let lastOk = heartbeat.lastOk { rotation["last_ok"] = .bool(lastOk) }
-        if let lastError = heartbeat.lastError { rotation["last_error"] = .string(lastError) }
-        result["rotation"] = .object(rotation)
-        return WireResponse(id: request.id, result: .object(result))
+        do {
+            return try reply(request, BrokerWire.Status(
+                locked: !unlocked,
+                reason: reason,
+                backend: backend,
+                rotation: BrokerWire.Rotation(heartbeat)
+            ))
+        } catch {
+            return WireResponse(id: request.id, error: WireError(
+                code: WireErrorCode.internalError, message: "vault.status failed: \(error)"
+            ))
+        }
     }
 
     /// Re-encrypt legacy plaintext vault ciphers, safely.
@@ -766,8 +757,8 @@ public actor BrokerWireDispatcher {
     /// and opaque ids only, never an item name or a value.
     private func dispatchVaultReencrypt(_ request: WireRequest, peerUid: UInt32) async -> WireResponse {
         if let denied = await requireOwner(request, peerUid: peerUid) { return denied }
-        var apply = false
-        if case let .object(obj)? = request.params, case let .string(mode)? = obj["mode"] { apply = mode == "apply" }
+        let requested = (try? request.params?.decoded(as: BrokerWire.ReencryptParams.self))?.mode
+        let apply = requested == BrokerWire.ReencryptParams.Mode.apply.rawValue
         do {
             let report = try await daemon.bwClient.safeReencrypt(apply: apply)
             let data = try JSONEncoder.secrets.encode(report)
@@ -788,6 +779,20 @@ public actor BrokerWireDispatcher {
     }
 
     // MARK: - Helpers
+
+    private func reply(_ request: WireRequest, _ payload: some Encodable) throws -> WireResponse {
+        WireResponse(id: request.id, result: try JSONValue(encoding: payload))
+    }
+
+    private func acknowledge(_ request: WireRequest) -> WireResponse {
+        do {
+            return try reply(request, BrokerWire.Acknowledgement())
+        } catch {
+            return WireResponse(id: request.id, error: WireError(
+                code: WireErrorCode.internalError, message: "the reply could not be encoded: \(error)"
+            ))
+        }
+    }
 
     /// Decode a typed params struct from a JSONValue tree by re-encoding
     /// through JSON. Avoids ad-hoc per-method JSON walking.
