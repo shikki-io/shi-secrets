@@ -10,6 +10,7 @@ import Darwin
 import Glibc
 #endif
 
+
 // VaultAuthWireDispatchTests - every broker method that touches the vault maps
 // a logged-out or locked vault to a named wire error with the remedy, and keeps
 // -32603 for real internal errors. Uses a fake BWClient: no Keychain, no network.
@@ -30,6 +31,11 @@ actor FailingBWClient: BWClient {
     var sessionEpoch: UInt64 { epoch }
     func unlock(masterPassword: String, email: String) async throws { throw failure }
     var isVaultUnlocked: Bool { false }
+    func lock() async throws { throw failure }
+    func lockMemoryOnly() async throws { throw failure }
+    func reEncryptLegacyPlaintext(dryRun: Bool) async throws -> VaultReencryptResult { throw failure }
+    var lockReason: String? { nil }
+    var custodyBackend: String? { nil }
 }
 
 @Suite("VaultAuthWireDispatch")

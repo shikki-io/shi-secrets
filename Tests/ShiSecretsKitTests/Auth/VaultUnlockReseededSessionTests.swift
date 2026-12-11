@@ -134,9 +134,10 @@ private func makeMockClient() throws -> VaultwardenClient {
 
 /// Install mock token + prelogin responses for protectedKey + fixtureIter KDF.
 private func installMockResponses(protectedKey: String) {
+    let accessToken = "mock-tok-\(UUID().uuidString)"  // shi-doctor: secret-scan exempt — fake fixture value
     VaultUnlockMockProtocol.tokenBody = """
     {
-      "access_token": "mock-tok-\(UUID().uuidString)",  // shi-doctor: secret-scan exempt — fake fixture value
+      "access_token": "\(accessToken)",
       "expires_in": 3600,
       "token_type": "Bearer",
       "Key": "\(protectedKey)",
