@@ -9,7 +9,7 @@ import Testing
 struct GitHubReadIssueE2ETests {
 
     private static let clientID = "user.hanko-issue-e2e"
-    private static let clientSecret = "hanko-issue-secret"
+    private static let clientSecret = "hanko-issue-secret" // shi-doctor: secret-scan exempt — a fake server's fixture
     private static let password = "hanko-issue-master-password" // shi-doctor: secret-scan exempt — a fake server's fixture
     private static let email = "hanko-issue@example.invalid"
 

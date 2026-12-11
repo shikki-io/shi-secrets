@@ -19,7 +19,7 @@ public enum GitHubOrg: String, Codable, Sendable, Equatable, CaseIterable {
 /// The vault entries that identify the shikki-bot app.
 public enum GitHubAppVaultEntry: String, Sendable, CaseIterable {
     case appID = "shikki-bot-app-id"
-    case privateKey = "shikki-bot-app-pem"
+    case privateKey = "shikki-bot-app-pem" // shi-doctor: secret-scan exempt — a vault entry's name, not its value
 }
 
 public enum GitHubReadRequestError: LocalizedError, Sendable, Equatable, CustomStringConvertible {
