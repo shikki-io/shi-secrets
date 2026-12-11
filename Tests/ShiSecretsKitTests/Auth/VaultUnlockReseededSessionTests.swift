@@ -141,7 +141,7 @@ private struct MockTokenResponse: Encodable {
     let kdfIterations: Int
 
     enum CodingKeys: String, CodingKey {
-        case accessToken = "access_token"
+        case accessToken = "access_token"  // shi-doctor: secret-scan exempt — a JSON key name, not a credential
         case expiresIn = "expires_in"
         case tokenType = "token_type"
         case key = "Key"
