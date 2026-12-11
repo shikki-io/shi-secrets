@@ -96,7 +96,7 @@ private final class VaultUnlockMockProtocol: URLProtocol {
 
 // MARK: - Fixture helpers
 
-private let fixturePassword  = "test-unlock-pw"
+private let fixturePassword  = "test-unlock-pw"  // shi-doctor: secret-scan exempt — fake fixture value
 private let fixtureEmail     = "test@mock-vault-unlock.test"
 private let fixtureIter      = 5_000   // reduced for test speed; real = 600_000
 
@@ -136,7 +136,7 @@ private func makeMockClient() throws -> VaultwardenClient {
 private func installMockResponses(protectedKey: String) {
     VaultUnlockMockProtocol.tokenBody = """
     {
-      "access_token": "mock-tok-\(UUID().uuidString)",
+      "access_token": "mock-tok-\(UUID().uuidString)",  // shi-doctor: secret-scan exempt — fake fixture value
       "expires_in": 3600,
       "token_type": "Bearer",
       "Key": "\(protectedKey)",
@@ -226,7 +226,7 @@ struct VaultUnlockReseededSessionTests {
         let vc = try makeMockClient()
 
         await #expect(throws: (any Error).self) {
-            try await vc.unlock(masterPassword: "WRONG-PASSWORD-\(UUID().uuidString)", email: fixtureEmail)
+            try await vc.unlock(masterPassword: "WRONG-PASSWORD-\(UUID().uuidString)", email: fixtureEmail)  // shi-doctor: secret-scan exempt — fake fixture value
         }
     }
 
@@ -247,12 +247,6 @@ struct VaultUnlockReseededSessionTests {
         #expect(secrets.isEmpty, "nominal connect+unlock path: empty vault")
     }
 
-    // T-URG-03 ────────────────────────────────────────────────────────────
-    // The 17:00-works / 19:00-notAuthenticated regression (2026-11-08).
-    // The vault was unlocked (key held), the 2 h access token then expired,
-    // and nothing renews it in the background. No unlock() is called here:
-    // the call itself must renew the token, because client_credentials needs
-    // no master password.
     @Test("T-URG-03: expired token is renewed by the API call itself, no unlock needed")
     func test_urg03_expiredToken_renewedOnDemand() async throws {
         let (protectedKey, _) = try makeFixtureProtectedKey()
@@ -269,9 +263,6 @@ struct VaultUnlockReseededSessionTests {
         #expect(secrets.isEmpty, "listSecrets must renew the expired token, not throw notAuthenticated")
     }
 
-    // T-URG-04 ────────────────────────────────────────────────────────────
-    // Renewal must not mask a real failure: when the token exchange itself is
-    // refused, the caller sees that, not a generic notAuthenticated.
     @Test("T-URG-04: a refused renewal surfaces tokenExchangeFailed, not notAuthenticated")
     func test_urg04_refusedRenewal_isNamed() async throws {
         VaultUnlockMockProtocol.tokenBody = nil   // mock answers HTTP 400
