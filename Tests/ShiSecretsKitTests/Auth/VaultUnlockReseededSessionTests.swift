@@ -132,19 +132,31 @@ private func makeMockClient() throws -> VaultwardenClient {
     )
 }
 
-/// Install mock token + prelogin responses for protectedKey + fixtureIter KDF.
-private func installMockResponses(protectedKey: String) {
-    let accessToken = "mock-tok-\(UUID().uuidString)"  // shi-doctor: secret-scan exempt — fake fixture value
-    VaultUnlockMockProtocol.tokenBody = """
-    {
-      "access_token": "\(accessToken)",
-      "expires_in": 3600,
-      "token_type": "Bearer",
-      "Key": "\(protectedKey)",
-      "Kdf": 0,
-      "KdfIterations": \(fixtureIter)
+private struct MockTokenResponse: Encodable {
+    let accessToken: String
+    let expiresIn: Int
+    let tokenType: String
+    let key: String
+    let kdf: Int
+    let kdfIterations: Int
+
+    enum CodingKeys: String, CodingKey {
+        case accessToken = "access_token"
+        case expiresIn = "expires_in"
+        case tokenType = "token_type"
+        case key = "Key"
+        case kdf = "Kdf"
+        case kdfIterations = "KdfIterations"
     }
-    """.data(using: .utf8)
+}
+
+/// Install mock token + prelogin responses for protectedKey + fixtureIter KDF.
+private func installMockResponses(protectedKey: String) throws {
+    let issued = "mock-tok-\(UUID().uuidString)"  // shi-doctor: secret-scan exempt — fake fixture value
+    VaultUnlockMockProtocol.tokenBody = try JSONEncoder().encode(MockTokenResponse(
+        accessToken: issued, expiresIn: 3600, tokenType: "Bearer",
+        key: protectedKey, kdf: 0, kdfIterations: fixtureIter
+    ))
     VaultUnlockMockProtocol.preloginBody = """
     {"kdf": 0, "kdfIterations": \(fixtureIter)}
     """.data(using: .utf8)
@@ -168,7 +180,7 @@ struct VaultUnlockReseededSessionTests {
     @Test("T-URG-01: listSecrets after unlock — must not throw notAuthenticated")
     func test_urg01_listSecretsAfterUnlock_noNotAuthenticated() async throws {
         let (protectedKey, _) = try makeFixtureProtectedKey()
-        installMockResponses(protectedKey: protectedKey)
+        try installMockResponses(protectedKey: protectedKey)
 
         let vc = try makeMockClient()
         // Do NOT call connect() — simulates the cache-hit bootstrap path
@@ -194,7 +206,7 @@ struct VaultUnlockReseededSessionTests {
     @Test("T-URG-02: expired session token is refreshed by unlock")
     func test_urg02_expiredToken_refreshedByUnlock() async throws {
         let (protectedKey, _) = try makeFixtureProtectedKey()
-        installMockResponses(protectedKey: protectedKey)
+        try installMockResponses(protectedKey: protectedKey)
 
         let vc = try makeMockClient()
         // Simulate: Bootstrap did a full exchange, seeded accountProtectedKey,
@@ -222,7 +234,7 @@ struct VaultUnlockReseededSessionTests {
     @Test("T-URG-03: wrong master password is refused")
     func test_urg03_wrongPasswordIsRefused() async throws {
         let (protectedKey, _) = try makeFixtureProtectedKey()
-        installMockResponses(protectedKey: protectedKey)
+        try installMockResponses(protectedKey: protectedKey)
 
         let vc = try makeMockClient()
 
@@ -237,7 +249,7 @@ struct VaultUnlockReseededSessionTests {
     @Test("T-URG-04: connect() then unlock() — nominal path still works")
     func test_urg04_connectThenUnlock_nominalPath() async throws {
         let (protectedKey, _) = try makeFixtureProtectedKey()
-        installMockResponses(protectedKey: protectedKey)
+        try installMockResponses(protectedKey: protectedKey)
 
         let vc = try makeMockClient()
         try await vc.connect()  // seeds cache + captures key material
@@ -251,7 +263,7 @@ struct VaultUnlockReseededSessionTests {
     @Test("T-URG-03: expired token is renewed by the API call itself, no unlock needed")
     func test_urg03_expiredToken_renewedOnDemand() async throws {
         let (protectedKey, _) = try makeFixtureProtectedKey()
-        installMockResponses(protectedKey: protectedKey)
+        try installMockResponses(protectedKey: protectedKey)
 
         let vc = try makeMockClient()
         await vc.seedTokenFromCache(
