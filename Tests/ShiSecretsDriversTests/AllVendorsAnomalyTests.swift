@@ -42,7 +42,7 @@ struct AllVendorsAnomalyTests {
         // Seed a fake entry so the driver can resolve it without network access.
         let bw = RecordingBWClient()
         await bw.seedGet(name: "BREVO_API_KEY", fields: ["value": "fake-brevo-admin-key"])
-        await bw.seedGet(name: "GITHUB_ADMIN_TOKEN", fields: ["value": "ghp_fake-admin-token"])
+        await bw.seedGet(name: "GITHUB_ADMIN_TOKEN", fields: ["value": "ghp_fake-admin-token"])  // shi-doctor: secret-scan exempt — fake fixture value
         let driver: any SecretRotationDriver = {
             switch vendor {
             case "ovh":    return DriverOVH(mode: .sandbox, transport: http)

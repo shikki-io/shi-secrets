@@ -9,13 +9,13 @@ struct DriverGitHubTests {
     @Test("rotatePat creates a new PAT then revokes the old one")
     func test_driver_github_rotatePat_createsNewPat_revokesOld() async throws {
         let http = RecordingTransport()
-        let payload = try! JSONSerialization.data(withJSONObject: ["token": "ghp_newtoken42"])
+        let payload = try! JSONSerialization.data(withJSONObject: ["token": "ghp_newtoken42"])  // shi-doctor: secret-scan exempt — fake fixture value
         await http.queue(
             match: .init(method: "POST", urlContains: "/user/tokens"),
             response: DriverHTTPResponse(status: 201, body: payload)
         )
         let bw = RecordingBWClient()
-        await bw.seedGet(name: "GITHUB_ADMIN_TOKEN", fields: ["value": "ghp_fake-admin-token"])
+        await bw.seedGet(name: "GITHUB_ADMIN_TOKEN", fields: ["value": "ghp_fake-admin-token"])  // shi-doctor: secret-scan exempt — fake fixture value
         let driver = DriverGitHub(transport: http, bwClient: bw)
         let entry = makeEntry(vendor: "github", name: "GITHUB_PAT")
 
@@ -46,7 +46,7 @@ struct DriverGitHubTests {
             )
         )
         let bw = RecordingBWClient()
-        await bw.seedGet(name: "GITHUB_ADMIN_TOKEN", fields: ["value": "ghp_fake-admin-token"])
+        await bw.seedGet(name: "GITHUB_ADMIN_TOKEN", fields: ["value": "ghp_fake-admin-token"])  // shi-doctor: secret-scan exempt — fake fixture value
         let driver = DriverGitHub(transport: http, bwClient: bw)
         let entry = makeEntry(vendor: "github", name: "GITHUB_PAT")
 

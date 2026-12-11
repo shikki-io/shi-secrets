@@ -76,7 +76,7 @@ struct SecretRotateProductionCompositionTests {
             urlFragment: "/v3/senders/api-keys",
             response: DriverHTTPResponse(
                 status: 201,
-                body: try JSONSerialization.data(withJSONObject: ["apiKey": "new-brevo-key-e2e"])
+                body: try JSONSerialization.data(withJSONObject: ["apiKey": "new-brevo-key-e2e"])  // shi-doctor: secret-scan exempt — fake fixture value
             )
         )
 

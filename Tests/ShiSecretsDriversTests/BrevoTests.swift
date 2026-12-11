@@ -9,7 +9,7 @@ struct DriverBrevoTests {
     @Test("rotateApiKey calls the Brevo /v3/senders/api-keys endpoint")
     func test_driver_brevo_rotateApiKey_callsBrevoKeysEndpoint() async {
         let http = RecordingTransport()
-        let payload = try! JSONSerialization.data(withJSONObject: ["apiKey": "new-brevo-123"])
+        let payload = try! JSONSerialization.data(withJSONObject: ["apiKey": "new-brevo-123"])  // shi-doctor: secret-scan exempt — fake fixture value
         await http.queue(
             match: .init(method: "POST", urlContains: "/v3/senders/api-keys"),
             response: DriverHTTPResponse(status: 200, body: payload)
