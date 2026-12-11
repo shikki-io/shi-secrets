@@ -8,8 +8,9 @@ import ShiSecretsClient
 //   get <name>       — fetch plaintext + render inline footer on stderr
 //   fetch <name>     — alias for `get` (operator muscle-memory parity with gh/bw)
 //   list             — list vault entries the caller is entitled to
-//   set  <name> <v>  — write a new vault entry (CLI-side validation only;
-//                      broker rejects on scope mismatch)
+//   set  <name> <v>  — write a vault entry. The value is also read from
+//                      `<name>=<v>`, `--stdin` or `--from-file PATH`; a value is
+//                      never printed back, not even in an error.
 //   rotate <name>    — force-rotate one entry (two-channel confirm)
 //   revoke <jti>     — revoke a single token by jti
 //
@@ -46,6 +47,10 @@ public enum SecretCommandError: Swift.Error, Sendable, Equatable {
     case missingArgument(name: String)
     case unknownSubcommand(String)
     case brokerDenied(reason: String)
+    /// The `set` call or its value was refused; the text never carries the value.
+    case invalidInput(String)
+    /// The broker could not store the value; the text never carries the value.
+    case setFailed(String)
 }
 
 public enum SecretSubcommand: String, Sendable, Equatable, CaseIterable {
@@ -65,13 +70,21 @@ public struct SecretCommand: Sendable {
     /// from whatever data the broker returns + local timestamps. Tests
     /// inject a deterministic provider.
     public let footerContextProvider: @Sendable (_ name: String) async -> InlineFooterContext?
+    /// Where `set --stdin` and `set NAME=-` read from. Tests inject bytes.
+    public let standardInput: @Sendable () -> Data
+    /// Where `set --from-file` reads from. Tests inject bytes.
+    public let readFile: @Sendable (String) throws -> Data
 
     public init(
         client: any BrokerClient,
-        footerContextProvider: @escaping @Sendable (_ name: String) async -> InlineFooterContext?
+        footerContextProvider: @escaping @Sendable (_ name: String) async -> InlineFooterContext?,
+        standardInput: @escaping @Sendable () -> Data = { FileHandle.standardInput.readDataToEndOfFile() },
+        readFile: @escaping @Sendable (String) throws -> Data = { try Data(contentsOf: URL(filePath: $0)) }
     ) {
         self.client = client
         self.footerContextProvider = footerContextProvider
+        self.standardInput = standardInput
+        self.readFile = readFile
     }
 
     /// Dispatch. Returns the full transcript so tests can assert both
@@ -96,11 +109,22 @@ public struct SecretCommand: Sendable {
                 out.outln("\(e.name)\t\(e.scope)\t\(e.tier.rawValue)\t\(e.usageState.rawValue)")
             }
         case .set:
-            guard args.count >= 2 else {
-                throw SecretCommandError.missingArgument(name: "value")
+            let input: SecretSetInput
+            let value: String
+            do {
+                input = try SecretSetInput.parse(args: args, positionalValue: true)
+                value = try SecretSetInput.value(from: input.source, standardInput: standardInput, readFile: readFile)
+            } catch {
+                throw SecretCommandError.invalidInput("\(error)")
             }
-            try await client.set(name: args[0], value: args[1])
-            out.outln("set \(args[0]) OK")
+            do {
+                try await client.set(name: input.target, value: value)
+            } catch let error as BrokerClientError where error.vaultAuthRequired != nil {
+                throw error
+            } catch {
+                throw SecretCommandError.setFailed(SecretSetInput.scrub(error.localizedDescription, secret: value))
+            }
+            out.outln("set \(input.target) OK (\(value.utf8.count) bytes)")
         case .rotate:
             guard let name = args.first else {
                 throw SecretCommandError.missingArgument(name: "name")
