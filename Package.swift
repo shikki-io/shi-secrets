@@ -2,16 +2,6 @@
 // kagami-scope: exempt
 import PackageDescription
 
-// shi-secrets — plugin for the shi-secret:// URI scheme, broker daemon,
-// 9 CLI verbs, and secrets resolver pipeline.
-//
-// Extracted from gh:FJ-Studios/shikki packages/ShikkiSecrets/ (W3-W6).
-// Atomic Shikki→Shi rename per [[unified-shi-naming-progressive-migration]].
-//
-// Spec: features/shi-secrets-uri-scheme-and-plugin-extraction-2026-05-31.md
-// BR-SSEC-06: plugin lives at gh:FJ-Studios/shi-secrets, NEVER in monorepo.
-// BR-SSEC-07: no typealias shims — atomic cutover.
-
 let package = Package(
     name: "shi-secrets",
     platforms: [.macOS(.v14)],
@@ -23,21 +13,29 @@ let package = Package(
         .library(name: "ShiSecrets", targets: ["ShiSecrets"]),
         .executable(name: "shi-secrets-brokerd", targets: ["ShiSecretsBrokerd"]),
         .executable(name: "shi-admin-key-ceremony", targets: ["AdminKeyCeremony"]),
+        .executable(name: "hanko", targets: ["HankoCLI"]),
+        .executable(name: "hanko-mcp", targets: ["HankoMCP"]),
+        .executable(name: "hankod", targets: ["HankoDaemonExec"]),
     ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-crypto.git", from: "4.5.2"),
         .package(url: "https://github.com/FJ-Studios/shikki-plugin-api.git", from: "0.1.4"),
-        .package(url: "https://github.com/FJ-Studios/CoreKit.git", from: "0.9.2"),
         // TEST-ONLY: HTTP server for FakeVaultwardenServer in ShiSecretsE2ETests.
         // Never linked into the broker binary or any library product.
         .package(url: "https://github.com/vapor/vapor.git", from: "4.99.0"),
+        .package(url: "https://github.com/shikki-io/ShellKit.git", from: "0.4.0"),
+        .package(url: "https://github.com/FJ-Studios/CoreKit.git", from: "0.9.2"),
+        .package(url: "https://github.com/obyw-one/SwiftMCP.git", .upToNextMinor(from: "0.4.1")),
+        .package(url: "https://github.com/apple/swift-log.git", from: "1.5.0"),
     ],
     targets: [
         // MARK: - Core library
         .target(
             name: "ShiSecretsKit",
             dependencies: [
+                .product(name: "CoreKit", package: "CoreKit"),
                 .product(name: "Crypto", package: "swift-crypto"),
+                .product(name: "ShellKit", package: "ShellKit"),
             ],
             exclude: [
                 "WIRE_FORMAT.md",
@@ -57,6 +55,7 @@ let package = Package(
             name: "ShiSecretsClient",
             dependencies: [
                 "ShiSecretsKit",
+                .product(name: "CoreKit", package: "CoreKit"),
             ]
         ),
         // MARK: - Legacy CLI surface (phases 1-5)
@@ -74,14 +73,38 @@ let package = Package(
                 "ShiSecretsKit",
                 "ShiSecretsClient",
                 .product(name: "ShikkiPluginAPI", package: "shikki-plugin-api"),
+                .product(name: "CoreKit", package: "CoreKit"),
+                .product(name: "ShellKit", package: "ShellKit"),
             ]
         ),
+        // MARK: - shi-hanko shell: CLI, MCP server, daemon name
+        .executableTarget(name: "HankoCLI", dependencies: ["ShiSecrets"]),
+        .target(
+            name: "HankoMCPKit",
+            dependencies: [
+                "ShiSecretsClient",
+                "ShiSecretsKit",
+                .product(name: "SwiftMCPCore", package: "SwiftMCP"),
+                .product(name: "SwiftMCPServer", package: "SwiftMCP"),
+            ]
+        ),
+        .executableTarget(
+            name: "HankoMCP",
+            dependencies: [
+                "HankoMCPKit",
+                "ShiSecretsClient",
+                "ShiSecretsKit",
+                .product(name: "Logging", package: "swift-log"),
+            ]
+        ),
+        .executableTarget(name: "HankoDaemonExec", dependencies: ["ShiSecretsClient"]),
         // MARK: - Daemon
         .executableTarget(
             name: "ShiSecretsBrokerd",
             dependencies: [
                 "ShiSecretsKit",
                 "ShiSecretsDrivers",
+                .product(name: "CoreKit", package: "CoreKit"),
                 .product(name: "Crypto", package: "swift-crypto"),
             ],
             exclude: [
@@ -108,13 +131,14 @@ let package = Package(
         // MARK: - Tests
         .testTarget(
             name: "AdminKeyCeremonyTests",
-            dependencies: []
+            dependencies: [.product(name: "CoreKitTestSupport", package: "CoreKit")]
         ),
         .testTarget(
             name: "ShiSecretsKitTests",
             dependencies: [
                 "ShiSecretsKit",
                 .product(name: "CoreKit", package: "CoreKit"),
+                .product(name: "CoreKitTestSupport", package: "CoreKit"),
             ]
         ),
         .testTarget(
@@ -124,18 +148,23 @@ let package = Package(
         .testTarget(
             name: "ShiSecretsBrokerdTests",
             dependencies: [
+                .product(name: "CoreKit", package: "CoreKit"),
                 "ShiSecretsBrokerd",
                 "ShiSecretsKit",
                 "ShiSecretsDrivers",
                 // Bug 3 fix tests: SecretsBrokerdCommand lives in ShiSecrets.
                 "ShiSecrets",
+                .product(name: "CoreKitTestSupport", package: "CoreKit"),
             ]
         ),
         .testTarget(
             name: "ShiSecretsClientTests",
             dependencies: [
+                "HankoMCPKit",
+                "ShiSecrets",
                 "ShiSecretsClient",
                 "ShiSecretsKit",
+                .product(name: "CoreKit", package: "CoreKit"),
             ]
         ),
         .testTarget(
@@ -144,11 +173,13 @@ let package = Package(
                 "ShiSecretsCLI",
                 "ShiSecretsClient",
                 "ShiSecretsKit",
+                .product(name: "CoreKitTestSupport", package: "CoreKit"),
             ]
         ),
         .testTarget(
             name: "ShiSecretsIntegrationTests",
             dependencies: [
+                .product(name: "CoreKit", package: "CoreKit"),
                 "ShiSecretsBrokerd",
                 "ShiSecretsCLI",
                 "ShiSecretsDrivers",
@@ -158,11 +189,15 @@ let package = Package(
         .testTarget(
             name: "ShiSecretsE2ETests",
             dependencies: [
+                "HankoDaemonExec",
+                "ShiSecrets",
                 "ShiSecretsBrokerd",
                 "ShiSecretsCLI",
                 "ShiSecretsClient",
                 "ShiSecretsDrivers",
                 "ShiSecretsKit",
+                .product(name: "ShellKit", package: "ShellKit"),
+                .product(name: "CoreKitTestSupport", package: "CoreKit"),
                 // Vapor: powers FakeVaultwardenServer — test-only, loopback TCP.
                 .product(name: "Vapor", package: "vapor"),
             ]

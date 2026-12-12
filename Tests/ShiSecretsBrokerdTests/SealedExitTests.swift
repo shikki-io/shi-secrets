@@ -1,98 +1,143 @@
-// SealedExitTests — verifies the sealed-exit helpers that prevent the
-// keychainCredentialsMissing crash-loop.
 //
-// Spec: fix/secrets-broker-unseal-2026-11-01
-// Invariant: a missing or malformed Keychain entry must produce exit(0)
-// so launchd (KeepAlive.SuccessfulExit=false) stops restarting the agent.
-//
-// Tests never touch the real Keychain: all inputs are synthetic
-// BootstrapError values.
 
+import CoreKit
+import CoreKitTestSupport
 import Foundation
 import Testing
 @testable import ShiSecretsBrokerd
 import ShiSecretsKit
 
-@Suite("SealedExit helpers — keychainCredentialsMissing crash-loop prevention")
+/// SealedExitTests: a sealed daemon (missing or malformed Keychain credentials)
+/// waits and retries instead of exiting, so launchd KeepAlive=true never spins.
+/// Tests never touch the real Keychain: every input is a synthetic BootstrapError.
+private actor CallLog {
+    private(set) var lines: [String] = []
+    private(set) var sleeps: [TimeInterval] = []
+    private(set) var attempts = 0
+    func line(_ text: String) { lines.append(text) }
+    func slept(_ seconds: TimeInterval) { sleeps.append(seconds) }
+    func attempt() -> Int { attempts += 1; return attempts }
+}
+
+private final class StopFlag: Sendable {
+    private let value = LockedState(false)
+    func set() { value.withLock { $0 = true } }
+    func get() -> Bool { value.withLock { $0 } }
+}
+
+@Suite("Sealed wait: missing Keychain credentials never exit the daemon")
 struct SealedExitTests {
 
-    // MARK: - sealedExitCode
-
-    @Test("keychainCredentialsMissing → exit code 0 (stops launchd restart)")
-    func missingCredentials_exitCode0() {
-        let code = sealedExitCode(for: BootstrapError.keychainCredentialsMissing)
-        #expect(code == 0, "Clean exit must be 0 so KeepAlive.SuccessfulExit=false stops restart")
+    private func stateURL() throws -> URL {
+        try TestScratch.forPackage().makeScratchDir(scope: "sealed-wait")
+            .appending(component: "secrets-brokerd.sealed")
     }
 
-    @Test("keychainCredentialsMalformed → exit code 0 (stops launchd restart)")
-    func malformedCredentials_exitCode0() {
-        let code = sealedExitCode(for: BootstrapError.keychainCredentialsMalformed)
-        #expect(code == 0, "Malformed Keychain blob is a config gap, not a transient error")
+    @Test("keychainCredentialsMissing and keychainCredentialsMalformed are sealed")
+    func sealedErrors() {
+        #expect(isSealedBootstrapError(BootstrapError.keychainCredentialsMissing))
+        #expect(isSealedBootstrapError(BootstrapError.keychainCredentialsMalformed))
     }
 
-    @Test("vaultwardenConnectFailed → nil (transient; launchd may retry)")
-    func vaultwardenConnectFailed_nilCode() {
-        let code = sealedExitCode(for: BootstrapError.vaultwardenConnectFailed(message: "timeout"))
-        #expect(code == nil, "Network failure is transient — launchd should retry")
-    }
-
-    @Test("keychainOSError → nil (unexpected OS state; launchd may retry)")
-    func keychainOSError_nilCode() {
-        let code = sealedExitCode(for: BootstrapError.keychainOSError(status: -25300))
-        #expect(code == nil)
-    }
-
-    @Test("arbitrary non-BootstrapError → nil")
-    func nonBootstrapError_nilCode() {
+    @Test("transient and unrelated errors are not sealed (launchd restarts them)")
+    func transientErrors() {
         struct Unrelated: Error {}
-        let code = sealedExitCode(for: Unrelated())
-        #expect(code == nil)
+        #expect(!isSealedBootstrapError(BootstrapError.vaultwardenConnectFailed(message: "timeout")))
+        #expect(!isSealedBootstrapError(BootstrapError.keychainOSError(status: -25300)))
+        #expect(!isSealedBootstrapError(Unrelated()))
     }
 
-    // MARK: - sealedExitMessage
-
-    @Test("missing credentials message contains remediation command")
-    func missingCredentials_messageContainsSetupCommand() {
-        let msg = sealedExitMessage(for: BootstrapError.keychainCredentialsMissing)
-        #expect(msg != nil, "keychainCredentialsMissing must produce a message")
-        #expect(msg?.contains("shi secrets setup vault-credentials") == true,
-                "Message must reference the remediation command")
-        #expect(msg?.contains("launchctl kickstart") == true,
-                "Message must show how to restart after seeding")
+    @Test("sealed messages name the remedy and promise a self-retry")
+    func messages() {
+        let missing = sealedWaitMessage(for: BootstrapError.keychainCredentialsMissing)
+        #expect(missing?.contains("shi secrets setup vault-credentials") == true)
+        #expect(missing?.contains("retries on its own") == true)
+        let malformed = sealedWaitMessage(for: BootstrapError.keychainCredentialsMalformed)
+        #expect(malformed?.contains("--force") == true)
+        #expect(sealedWaitMessage(for: BootstrapError.vaultwardenConnectFailed(message: "x")) == nil)
     }
 
-    @Test("malformed credentials message mentions --force flag")
-    func malformedCredentials_messageMentionsForce() {
-        let msg = sealedExitMessage(for: BootstrapError.keychainCredentialsMalformed)
-        #expect(msg != nil)
-        #expect(msg?.contains("--force") == true,
-                "Malformed entry requires --force to overwrite; message must say so")
+    @Test("sealed for N attempts then seeded: succeeds, logs the reason once, clears the state file")
+    func retriesUntilSeeded() async throws {
+        let url = try stateURL()
+        let log = CallLog()
+        let value: Int? = try await awaitUnseal(
+            retryInterval: 5,
+            stateURL: url,
+            shouldStop: { false },
+            sleep: { await log.slept($0) },
+            log: { line in Task { await log.line(line) } },
+            attempt: {
+                let n = await log.attempt()
+                if n < 4 { throw BootstrapError.keychainCredentialsMissing }
+                return n
+            }
+        )
+        #expect(value == 4)
+        #expect(await log.sleeps == [5, 5, 5], "waits between sealed attempts, never spins")
+        try await Task.sleep(for: .milliseconds(50))
+        let sealedLines = await log.lines.filter { $0.contains("sealed, vault credentials not seeded") }
+        #expect(sealedLines.count == 1, "the same sealed reason is logged once, not once per retry")
+        #expect(!FileManager.default.fileExists(atPath: url.path), "state file is removed once unsealed")
     }
 
-    @Test("vaultwardenConnectFailed → nil message (no sealed-exit path)")
-    func vaultwardenConnectFailed_nilMessage() {
-        let msg = sealedExitMessage(for: BootstrapError.vaultwardenConnectFailed(message: "x"))
-        #expect(msg == nil)
+    @Test("while sealed the state file records reason, since and attempts for `shi secrets status`")
+    func writesState() async throws {
+        let url = try stateURL()
+        let stop = StopFlag()
+        let log = CallLog()
+        let value: Int? = try await awaitUnseal(
+            retryInterval: 1,
+            stateURL: url,
+            shouldStop: { stop.get() },
+            sleep: { _ in
+                if await log.attempts >= 2 { stop.set() }
+            },
+            log: { _ in },
+            attempt: {
+                _ = await log.attempt()
+                throw BootstrapError.keychainCredentialsMalformed
+            }
+        )
+        #expect(value == nil, "a stop request while sealed returns nil instead of hanging")
+        let state = SealedState.read(from: url)
+        #expect(state?.attempts == 2)
+        #expect(state?.reason.contains("malformed") == true)
     }
 
-    // MARK: - Consistency: code and message always agree
-
-    @Test("sealedExitCode and sealedExitMessage agree on keychainCredentialsMissing")
-    func agreeMissing() {
-        let e = BootstrapError.keychainCredentialsMissing
-        #expect((sealedExitCode(for: e) != nil) == (sealedExitMessage(for: e) != nil),
-                "Code and message must both be non-nil or both nil for the same error")
+    @Test("a non-sealed error is rethrown unchanged and never retried")
+    func rethrowsTransient() async throws {
+        let url = try stateURL()
+        let log = CallLog()
+        await #expect(throws: BootstrapError.self) {
+            let _: Int? = try await awaitUnseal(
+                retryInterval: 5,
+                stateURL: url,
+                shouldStop: { false },
+                sleep: { await log.slept($0) },
+                log: { _ in },
+                attempt: {
+                    _ = await log.attempt()
+                    throw BootstrapError.vaultwardenConnectFailed(message: "offline")
+                }
+            )
+        }
+        #expect(await log.attempts == 1)
+        #expect(await log.sleeps.isEmpty)
     }
 
-    @Test("sealedExitCode and sealedExitMessage agree on keychainCredentialsMalformed")
-    func agreeMalformed() {
-        let e = BootstrapError.keychainCredentialsMalformed
-        #expect((sealedExitCode(for: e) != nil) == (sealedExitMessage(for: e) != nil))
-    }
-
-    @Test("sealedExitCode and sealedExitMessage agree on vaultwardenConnectFailed")
-    func agreeTransient() {
-        let e = BootstrapError.vaultwardenConnectFailed(message: "net")
-        #expect((sealedExitCode(for: e) != nil) == (sealedExitMessage(for: e) != nil))
+    @Test("stop requested before the first attempt returns nil without calling bootstrap")
+    func stopsBeforeFirstAttempt() async throws {
+        let log = CallLog()
+        let value: Int? = try await awaitUnseal(
+            retryInterval: 5,
+            stateURL: try stateURL(),
+            shouldStop: { true },
+            sleep: { _ in },
+            log: { _ in },
+            attempt: { await log.attempt() }
+        )
+        #expect(value == nil)
+        #expect(await log.attempts == 0)
     }
 }

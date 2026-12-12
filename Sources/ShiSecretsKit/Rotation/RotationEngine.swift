@@ -1,3 +1,4 @@
+import CoreKit
 import Foundation
 
 // RotationEngine — the broker's core cadence + anomaly + conversation
@@ -379,6 +380,37 @@ public actor RotationEngine {
         _ = reason
     }
 
+    /// Scheduled path: resolves the vendor driver, calls it, applies the outcome.
+    ///
+    /// This is what `RotationTickJob` calls on a clock tick, so a tick reaches the
+    /// vendor driver. Before it, the tick only moved dates (`applyRotation`) and no
+    /// driver was ever called. A vendor with no registered driver is a failed
+    /// rotation with a seam row, never a silent success.
+    @discardableResult
+    public func rotateScheduled(entry: VaultEntryRef, track: QoSTrackTier) async throws -> RotationOutcome {
+        let vendorName = Self.vendor(from: entry.scope)
+        let outcome: RotationOutcome
+        if let driver = await drivers.resolve(vendor: vendorName) {
+            outcome = await driver.rotate(entry: entry, trigger: .scheduled(track))
+        } else {
+            try await seams.append(
+                signal: .noDriverRegistered(vendor: vendorName, secretName: entry.name),
+                secret: entry.name,
+                outcome: .failed,
+                ts: clock.now(),
+                notes: "no driver registered for vendor=\(vendorName)"
+            )
+            outcome = .failed(reason: "no driver registered for \(vendorName)")
+        }
+        switch outcome {
+        case .rotated:
+            _ = try await applyRotation(entry: entry)
+        case .failed(let reason):
+            try await handleFailure(entry: entry, reason: reason)
+        }
+        return outcome
+    }
+
     /// Archive path (BR-B-08): retired entries carry a timestamp, never
     /// hard-deleted. Subsequent `applyRotation` / token issuance refuse
     /// (BR-B-09).
@@ -505,7 +537,7 @@ public actor RotationEngine {
                 llmQueueInsertionOrder.removeAll { $0 == victim }
                 try? await seams.append(
                     signal: .llmQueueSaturated(sessionId: victim, droppedCount: droppedSet.count),
-                    secret: "llm_rotation_queue",
+                    secret: "llm_rotation_queue", // shi-doctor: secret-scan exempt — an audit label
                     outcome: .bypassed,
                     ts: clock.now(),
                     notes: "global cap \(Self.llmQueueMaxSessions) reached; evicted oldest"
@@ -584,7 +616,7 @@ public actor RotationEngine {
     /// Extracts a vendor string from a scope like `ovh/*` → `ovh`.
     /// Falls back to `unknown` if the scope has no slash.
     private static func vendor(from scope: String) -> String {
-        if let slash = scope.firstIndex(of: "/") {
+        if let slash = scope.firstIndex(of: Character(PathVocabulary.wireSeparator)) {
             return String(scope[..<slash])
         }
         return "unknown"

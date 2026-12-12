@@ -1,4 +1,5 @@
 // kagami-scope: ShiSecretsBrokerdTests
+import CoreKit
 import Crypto
 import Foundation
 import ShiSecretsKit
@@ -10,61 +11,18 @@ import ShiSecretsKit
 // macOS LaunchAgent (or direct invocation) enters here. No ShikkiKernel
 // supervisor required — the daemon manages its own lifecycle.
 //
-// BR-I-04: bootstrap.unseal is the first runtime action. On failure the
-// process exits with a code determined by sealedExitCode(for:):
-//   - keychainCredentialsMissing / keychainCredentialsMalformed → exit(0)
-//     (KeepAlive.SuccessfulExit=false stops the launchd crash-loop)
-//   - all other errors → exit non-zero (original behaviour, retried by launchd)
 //
 // Signal handling: SIGTERM / SIGINT cancel the watchdog task, which calls
 // socket.shutdown() so accept() returns EBADF and runAcceptLoop exits.
 
-// MARK: - Sealed-exit helpers (testable pure functions)
-
-/// Returns the exit code for a bootstrap error that indicates a permanent
-/// configuration gap that a crash-loop cannot resolve.
-/// Returns nil for transient errors where launchd restart is acceptable.
-///
-/// keychainCredentialsMissing / keychainCredentialsMalformed → 0
-///   A clean exit (0) paired with KeepAlive.SuccessfulExit=false stops the
-///   launchd restart cycle. The operator must run
-///   `shi secrets setup vault-credentials` to seed the Keychain item, then
-///   restart via `launchctl kickstart gui/$(id -u)/io.shikki.secrets-brokerd`.
-///
-/// vaultwardenConnectFailed → nil  (transient; launchd may retry)
-internal func sealedExitCode(for error: Error) -> Int32? {
-    switch error {
-    case BootstrapError.keychainCredentialsMissing: return 0
-    case BootstrapError.keychainCredentialsMalformed: return 0
-    default: return nil
-    }
-}
-
-/// Human-readable operator message for the sealed-exit cases, designed to
-/// appear in the stderr log and point directly to the remediation command.
-/// Returns nil for errors that don't warrant a sealed exit.
-internal func sealedExitMessage(for error: Error) -> String? {
-    switch error {
-    case BootstrapError.keychainCredentialsMissing:
-        return
-            "shikki-secrets-brokerd: vault credentials not seeded — " +
-            "run `shi secrets setup vault-credentials --server-url <vw-url> " +
-            "--client-id <user.UUID>` (get credentials from Bitwarden → Settings → " +
-            "Security → Keys → API Key), then restart the agent with: " +
-            "launchctl kickstart gui/$(id -u)/io.shikki.secrets-brokerd"
-    case BootstrapError.keychainCredentialsMalformed:
-        return
-            "shikki-secrets-brokerd: vault credentials malformed in Keychain — " +
-            "run `shi secrets setup vault-credentials --server-url <vw-url> " +
-            "--client-id <user.UUID> --force` to replace them, then restart with: " +
-            "launchctl kickstart gui/$(id -u)/io.shikki.secrets-brokerd"
-    default:
-        return nil
-    }
-}
-
 // MARK: - Shutdown coordinator (actor-isolated)
 
+/// bootstrap.unseal is the first runtime action. A missing or malformed
+/// Keychain credential is a permanent config gap, so the daemon does NOT exit:
+/// it stays alive, records why in ~/.shikki/run/secrets-brokerd.sealed and retries
+/// every few seconds (see SealedWait.swift). That lets the plist use a plain
+/// KeepAlive=true without a launchd restart loop. Any other bootstrap error exits
+/// non-zero and launchd restarts it.
 private actor ShutdownCoordinator {
     private var shutdownContinuation: CheckedContinuation<Void, Never>?
     private var triggered = false
@@ -75,6 +33,8 @@ private actor ShutdownCoordinator {
             shutdownContinuation = cont
         }
     }
+
+    var isTriggered: Bool { triggered }
 
     func triggerShutdown() {
         guard !triggered else { return }
@@ -90,9 +50,16 @@ private let shutdownCoordinator = ShutdownCoordinator()
 
 @main
 struct BrokerMain {
+
+    /// A socket directly under the system temp root, for the dev and dry-run modes.
+    private static func temporarySocket(_ name: String) -> String {
+        URL(filePath: PathVocabulary.filesystemRoot).appending(components: "tmp", name).path
+    }
+
+    /// Installed before bootstrap so a SIGTERM while sealed is honoured and its sender recorded.
     static func main() async throws {
-        let stderr = FileHandle.standardError
-        func log(_ msg: String) {
+        nonisolated(unsafe) let stderr = FileHandle.standardError
+        @Sendable func log(_ msg: String) {
             try? stderr.write(contentsOf: Data((msg + "\n").utf8))
         }
 
@@ -100,14 +67,29 @@ struct BrokerMain {
         let cliArgs = Array(CommandLine.arguments.dropFirst())
         let devArgs = DevModeArgs.parse(cliArgs)
 
+        if cliArgs.contains("--help") || cliArgs.contains("-h") {
+            print(RehearseCopy.help)
+            exit(EXIT_SUCCESS)
+        }
+
+        if cliArgs.contains("--rehearse-copy") {
+            exit(await RehearseCopy.run(arguments: cliArgs))
+        }
+
+        StopSignal.install {
+            Task { await shutdownCoordinator.triggerShutdown() }
+        }
+
         // ── 1. Bootstrap — production OR dev-mode ─────────────────────────
         let bwClient: any BWClient
         let signingKey: BrokerSigningKey
         let prodVaultClient: VaultwardenClient?
         let resolvedSocketPath: String
+        var autoUnlocker: VaultAutoUnlocker?
 
         // Used by BrokerDaemon init below; dev-mode constructs a no-op
         // Bootstrap (won't be exercised after the in-memory bw is wired).
+        /// Without the keychain-access-groups entitlement this is a no-op and the key stays in memory.
         let bootstrap = Bootstrap()
 
         if devArgs.enabled {
@@ -115,8 +97,8 @@ struct BrokerMain {
             // Socket path comes from --socket arg or SHIKKI_BROKER_SOCKET env;
             // production paths are refused.
             let devSocket = devArgs.socketPath
-                ?? ProcessInfo.processInfo.environment["SHIKKI_BROKER_SOCKET"]
-                ?? "/tmp/shi-secrets-dev-\(getuid()).sock"
+                ?? SecretsEnvKey.value(.brokerSocket)
+                ?? Self.temporarySocket("shi-secrets-dev-\(getuid()).sock")
             let devConfig = DevModeConfig(
                 socketPath: devSocket,
                 seedCredentials: DevModeConfig.defaultSeed
@@ -139,8 +121,8 @@ struct BrokerMain {
             // to vault.unlock — this is intentional to prove the v0.8.0
             // session-seeding regression at the process level.
             let drySocket = devArgs.socketPath
-                ?? ProcessInfo.processInfo.environment["SHIKKI_BROKER_SOCKET"]
-                ?? "/tmp/shi-secrets-dryrun-\(getuid()).sock"
+                ?? SecretsEnvKey.value(.brokerSocket)
+                ?? Self.temporarySocket("shi-secrets-dryrun-\(getuid()).sock")
             let dryBootstrap = DryRunBootstrap()
             do {
                 let (bw, sk) = try await dryBootstrap.unseal()
@@ -149,6 +131,18 @@ struct BrokerMain {
                 prodVaultClient = nil
                 resolvedSocketPath = drySocket
                 log("shikki-secrets-brokerd: --dry-run E2E mode ACTIVE — socket=\(drySocket)")
+                if let email = SecretsEnvKey.value(.e2eStoredMasterEmail),
+                   let password = SecretsEnvKey.value(.e2eStoredMasterPassword) {
+                    let unlocker = VaultAutoUnlocker(
+                        store: InMemoryMasterPasswordStore(
+                            entry: MasterPasswordEntry(email: email, password: password),
+                            gate: AutoApprovingGate()
+                        ),
+                        bw: bw
+                    )
+                    autoUnlocker = unlocker
+                    log("shikki-secrets-brokerd: \(await unlocker.unlockIfLocked().logLine)")
+                }
             } catch {
                 log("shikki-secrets-brokerd: dry-run refused — \(error)")
                 throw error
@@ -156,24 +150,47 @@ struct BrokerMain {
         } else {
             // Production path — vaultwarden contact, hardened keychain.
             let bootstrap = Bootstrap()
-            let prodVault: VaultwardenClient
+            let unsealed: (VaultwardenClient, BrokerSigningKey)?
             do {
-                (prodVault, signingKey) = try await bootstrap.unseal()
+                unsealed = try await awaitUnseal(
+                    retryInterval: 5,
+                    stateURL: SealedState.defaultURL(),
+                    shouldStop: { await shutdownCoordinator.isTriggered },
+                    sleep: { interval in _ = try? await Task.sleep(for: .seconds(interval)) },
+                    log: { log($0) },
+                    attempt: { try await bootstrap.unseal() }
+                )
             } catch {
-                // Permanent config gaps (missing/malformed Keychain entry) exit
-                // cleanly so launchd does not restart into an infinite crash-loop.
-                // KeepAlive.SuccessfulExit=false in the plist means exit(0) stops
-                // all further restarts until the operator re-seals and kickstarts.
-                if let code = sealedExitCode(for: error),
-                   let message = sealedExitMessage(for: error) {
-                    log(message)
-                    exit(code)
-                }
-                log("shikki-secrets-brokerd: bootstrap.unseal failed — refusing to start: \(error)")
+                log("shikki-secrets-brokerd: bootstrap.unseal failed, refusing to start: \(error)")
                 throw BootstrapError.unsealFailed
             }
+            guard let (prodVault, unsealedKey) = unsealed else {
+                let stopLine = StopSignal.describe(StopSignal.recorded)
+                BrokerWarning.ifFails("last exit not recorded") {
+                    try LastExit(at: Date(), summary: stopLine).write(to: LastExit.defaultURL())
+                }
+                log(stopLine)
+                log("shikki-secrets-brokerd: stopped while sealed.")
+                return
+            }
+            signingKey = unsealedKey
             let prod = ProductionBWClient()
             await prod.wire(client: prodVault)
+            let keychainContainer = DIContainer()
+            ShiSecretsModule().register(into: keychainContainer)
+            let keychainCustody = AppleKeychainCustody(
+                keychain: try keychainContainer.resolve((any KeychainStore).self)
+            )
+            await prod.wireCustody(keychainCustody)
+            await prod.restorePersistedKey()
+            #if canImport(Security) && os(macOS)
+            let unlocker = VaultAutoUnlocker(
+                store: SecItemMasterPasswordStore(gate: TouchIDGate()),
+                bw: prod
+            )
+            autoUnlocker = unlocker
+            log("shikki-secrets-brokerd: \(await unlocker.unlockIfLocked().logLine)")
+            #endif
             bwClient = prod
             prodVaultClient = prodVault
             // Resolution order (production):
@@ -208,12 +225,13 @@ struct BrokerMain {
         // secret.list / secret.set bypass handleRequest and work regardless of the
         // allowlist. Only secret.get is gated.
         let brokerdSettings = BrokerdSettings.loadOrDefault()
-        try? BrokerdSettings.writeDefaultIfMissing(
-            at: URL(fileURLWithPath: (NSHomeDirectory() as NSString)
-                .appendingPathComponent(".shikki/settings/secrets-brokerd.toml"))
-        )
+        do {
+            try BrokerdSettings.writeDefaultIfMissing(at: SecretsPaths.settings())
+        } catch {
+            log("shikki-secrets-brokerd: WARN could not write the default settings file: \(error)")
+        }
         if brokerdSettings.isWildcardAllowlist {
-            log("shikki-secrets-brokerd: WARN scope allowlist is \"**\" — DEV ONLY. Configure ~/.shikki/settings/secrets-brokerd.toml [scope].allowlist for production (e.g. allowlist = [\"shi/**\", \"ci/**\"])")
+            log("shikki-secrets-brokerd: WARN scope allowlist is \"**\" — DEV ONLY. Configure \(SecretsPaths.settings().path) [scope].allowlist for production (e.g. allowlist = [\"shi/**\", \"ci/**\"])")
         }
         // HIGH-6 fix: refuse start with empty allowlist (silent DoS fingerprint).
         // v0.4.2 @kintsugi UX-F fix: the error message now provides the
@@ -245,7 +263,12 @@ struct BrokerMain {
         // path for IO failures + sidecar/Keychain mismatch).
         let systemScopePolicy: ScopePolicy?
         do {
-            systemScopePolicy = try bootstrap.loadSystemScopePolicy()
+            if devArgs.isIsolatedFromRealKeychain {
+                log("shikki-secrets-brokerd: isolated mode — per-system ScopePolicy skipped (real Keychain not consulted)")
+                systemScopePolicy = nil
+            } else {
+                systemScopePolicy = try bootstrap.loadSystemScopePolicy()
+            }
             if let policy = systemScopePolicy {
                 log("shikki-secrets-brokerd: per-system ScopePolicy active for systemName=\(policy.systemName)")
             }
@@ -321,6 +344,21 @@ struct BrokerMain {
             devMode: devArgs.enabled || devArgs.dryRun
         )
 
+        let lockSignalSource: any DeviceLockSignalSource
+        let manualLockSource: ManualDeviceLockSignalSource?
+        if devArgs.dryRun || devArgs.enabled {
+            let manual = ManualDeviceLockSignalSource()
+            lockSignalSource = manual
+            manualLockSource = manual
+        } else {
+            lockSignalSource = SystemDeviceLockSignalSource()
+            manualLockSource = nil
+        }
+        let lockObserver = DeviceLockObserver(
+            source: lockSignalSource, bwClient: bwClient, autoUnlocker: autoUnlocker
+        )
+        await daemon.wireDeviceLock(lockObserver, simulationSource: manualLockSource)
+
         // ── 3. start() — preflight: socket bind + kernel job registration ─
         do {
             try await daemon.start()
@@ -331,15 +369,19 @@ struct BrokerMain {
 
         log("shikki-secrets-brokerd ready — socket: \(socketPath)")
 
+        var kernelClock: any KernelClock = SystemKernelClock()
+        if devArgs.dryRun,
+           let raw = SecretsEnvKey.value(.e2eRotationTickSeconds),
+           let cap = TimeInterval(raw), cap > 0 {
+            try await daemon.registerKernelJobs()
+            kernelClock = CappedKernelClock(cap: cap)
+        }
+        await kernel.start(clock: kernelClock, history: JobHistoryStore(url: JobHistoryStore.defaultURL()))
+
         // ── 4. Signal handling for graceful shutdown ───────────────────────
         // Signal handlers are nonisolated C functions; they hand off to the
         // actor-isolated coordinator via an unstructured Task so Swift
         // concurrency invariants are respected.
-        let signalHandler: @convention(c) (Int32) -> Void = { _ in
-            Task { await shutdownCoordinator.triggerShutdown() }
-        }
-        signal(SIGTERM, signalHandler)
-        signal(SIGINT,  signalHandler)
 
         // Spawn the shutdown watcher. When triggered, interrupt accept() and
         // remove the socket file. Uses the nonisolated requestShutdownAndInterrupt()
@@ -356,12 +398,39 @@ struct BrokerMain {
         // ── 5. Accept loop — runs forever until shutdown ───────────────────
         // CRIT-1: peerUid is now threaded per-connection from peerCredentials(fd:)
         // inside runAcceptLoop. The static uid local var is no longer used here.
-        let dispatcher = BrokerWireDispatcher(daemon: daemon, bridge: bridge)
+        let presenceGate: any BiometricGate
+        if devArgs.dryRun || devArgs.enabled {
+            presenceGate = AutoApprovingGate()
+        } else {
+            #if canImport(LocalAuthentication)
+            presenceGate = TouchIDGate()
+            #else
+            presenceGate = DenyingPresenceGate()
+            #endif
+        }
+        let agentsURL = devArgs.dryRun || devArgs.enabled
+            ? SecretsEnvKey.value(.e2eAgentsFile).map { URL(filePath: $0) }
+            : AgentRegistry.defaultURL()
+        if brokerdSettings.rbacMode == .ownerAmbient {
+            log("shikki-secrets-brokerd: WARN rbac mode is owner-ambient: any process of this uid reads secrets without a token. Set [rbac] mode = \"enforce\" in \(SecretsPaths.settings().path) once agent tokens are issued.")
+        }
+        let rbac = RBACPolicy(
+            mode: brokerdSettings.rbacMode,
+            registry: AgentRegistry(url: agentsURL),
+            presenceGate: presenceGate
+        )
+        let dispatcher = BrokerWireDispatcher(daemon: daemon, bridge: bridge, rbac: rbac)
         await socket.runAcceptLoop { wireRequest, peerUid in
             await dispatcher.dispatch(wireRequest, peerUid: peerUid)
         }
 
         watchTask.cancel()
+        await kernel.stop()
+        let stopLine = StopSignal.describe(StopSignal.recorded)
+        BrokerWarning.ifFails("last exit not recorded") {
+            try LastExit(at: Date(), summary: stopLine).write(to: LastExit.defaultURL())
+        }
+        log(stopLine)
         log("shikki-secrets-brokerd: accept loop exited — daemon stopped.")
     }
 }

@@ -17,6 +17,7 @@
 //   - BrokerSigningKey         (Sources/ShiSecretsKit/DI/ShikkiSecretsModule.swift)
 //   - PeerCredentials path     (Sources/ShiSecretsBrokerd/PeerCred.swift)
 
+import CoreKit
 import Crypto
 import Foundation
 import ShiSecretsKit
@@ -32,7 +33,7 @@ public enum DevModeError: Swift.Error, Equatable, Sendable, CustomStringConverti
     public var description: String {
         switch self {
         case .productionSocketPathRefused(let p):
-            return "DevMode refuses production socket path: \(p) (must NOT live under ~/.shikki/run/)"
+            return "DevMode refuses production socket path: \(p) (must NOT live under the shikki run directory)"
         case .launchdLaunchRefused(let xpc):
             return "DevMode refuses launchd launch (XPC_SERVICE_NAME=\(xpc) detected)"
         case .productionFlagSet:
@@ -78,21 +79,23 @@ public struct DevModeConfig: Sendable, Equatable {
 
 public enum DevModeSafety {
     /// Production socket prefix that dev-mode refuses to bind.
-    public static let productionSocketPrefix = "/.shikki/run/"
+    public static let productionSocketPrefix = ["", SecretsPaths.shikkiFolder, "run", ""]
+        .joined(separator: PathVocabulary.wireSeparator)
 
     /// Validates the socket path is NOT a production location.
     ///
     /// HIGH-8: comparisons are lowercased + URL-standardized to prevent
     /// case-sensitive bypass (e.g. /.SHIKKI/Run/).
     public static func assertSocketSafe(_ path: String) throws {
-        let absolute = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
-            .standardized.path.lowercased()
+        let socket = URL(filePath: (path as NSString).expandingTildeInPath).standardized
+        let absolute = socket.path.lowercased()
         let prefix = productionSocketPrefix.lowercased()
         if absolute.contains(prefix) {
             throw DevModeError.productionSocketPathRefused(path: absolute)
         }
         // Also refuse anything literally named secrets-brokerd.sock — be paranoid.
-        if absolute.hasSuffix("/secrets-brokerd.sock") && absolute.contains("/.shikki/") {
+        let components = socket.pathComponents.map { $0.lowercased() }
+        if components.last == "secrets-brokerd.sock", components.contains(SecretsPaths.shikkiFolder) {
             throw DevModeError.productionSocketPathRefused(path: absolute)
         }
     }
@@ -160,6 +163,11 @@ public struct DevModeArgs: Sendable, Equatable {
     public var enabled: Bool
     public var dryRun: Bool
     public var socketPath: String?
+
+    /// True for --dev-mode / --dry-run: the daemon runs on seeded in-memory
+    /// state and must never read the operator's real login Keychain (a
+    /// legacy-keychain read blocks on an ACL prompt and the socket never binds).
+    public var isIsolatedFromRealKeychain: Bool { enabled || dryRun }
 
     public static func parse(_ args: [String]) -> DevModeArgs {
         var enabled = false
@@ -242,6 +250,15 @@ public struct DryRunBootstrap: Sendable {
         )
         let bw = ProductionBWClient()
         await bw.wire(client: vaultClient)
+
+        if let custodyPath = env["SHIKKI_E2E_CUSTODY_FILE"], !custodyPath.isEmpty {
+            let custody = FileBackedVaultKeyCustody(
+                fileURL: URL(fileURLWithPath: custodyPath)
+            )
+            await bw.wireCustody(custody)
+            await bw.restorePersistedKey()
+        }
+
         let signingKey = BrokerSigningKey(privateKey: Curve25519.Signing.PrivateKey())
         return (bw, signingKey)
     }

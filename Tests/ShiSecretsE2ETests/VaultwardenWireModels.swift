@@ -58,6 +58,9 @@ struct VWCipherItemResponse: Encodable, Sendable {
 struct VWCipherListItem: Encodable, Sendable {
     let id: String
     let name: String
+    /// A real Vaultwarden list carries the whole cipher; the safe re-encrypt
+    /// PUTs that body back, so the fake lists the notes too.
+    let notes: String
 }
 
 /// Response body for GET /api/ciphers.
@@ -72,4 +75,29 @@ struct VWEmpty: Encodable, Sendable {}
 struct VWErrorBody: Encodable, Sendable {
     let error: String
     let error_description: String?
+}
+
+/// A refusal as Vaultwarden 1.36 sends it: the reason is in `errorModel`,
+/// `error_description` is empty.
+struct VWRejection: Encodable {
+    struct Model: Encodable {
+        let message: String
+        let object = "error"
+    }
+    let message: String
+    let errorModel: Model
+    let error = ""
+    let error_description = ""
+
+    init(_ reason: String) {
+        message = reason
+        errorModel = Model(message: reason)
+    }
+}
+
+/// The 400 that asks for a second factor; provider "0" is the authenticator app.
+struct VWTwoFactorRequired: Encodable {
+    let error = "invalid_grant"
+    let error_description = "Two factor required."
+    let TwoFactorProviders = ["0"]
 }

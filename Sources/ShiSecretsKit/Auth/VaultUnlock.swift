@@ -95,10 +95,10 @@ public enum VaultUnlock {
     public static func fetchKDFParameters(
         baseURL: URL, email: String, session: URLSession
     ) async throws -> VaultKDFParameters {
-        var request = URLRequest(url: baseURL.appendingPathComponent("identity/accounts/prelogin"))
+        var request = URLRequest(url: baseURL.appending(components: "identity", "accounts", "prelogin"))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONEncoder().encode(["email": email.lowercased()])
+        request.httpBody = try JSONEncoder.secrets.encode(["email": email.lowercased()])
 
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else {
@@ -115,7 +115,7 @@ public enum VaultUnlock {
             let kdf: Int?, kdfIterations: Int?
             let Kdf: Int?, KdfIterations: Int?
         }
-        guard let p = try? JSONDecoder().decode(Prelogin.self, from: data) else {
+        guard let p = try? JSONDecoder.secrets.decode(Prelogin.self, from: data) else {
             throw VaultUnlockError.preloginMalformed
         }
         let raw = p.kdf ?? p.Kdf ?? 0

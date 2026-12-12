@@ -1,19 +1,9 @@
+import CoreKit
 import Crypto
 import Foundation
 @testable import ShiSecretsBrokerd
 import ShiSecretsKit
 import Testing
-
-// T71 — Integration: Bootstrap signing-key loading from CREDENTIALS_DIRECTORY.
-//
-// W1 update (shi-secrets W1 — 2026-05-21):
-//   The bw-session file path is removed. Bootstrap now loads Vaultwarden
-//   credentials from the macOS Keychain (KeychainVaultCredentials).
-//   The CREDENTIALS_DIRECTORY is still used for the broker signing key on Linux.
-//
-// These integration tests cover the signing-key load path only.
-// Keychain credential tests require a real macOS Keychain and are in
-// ShiSecretsKitTests/Auth/KeychainStorageTests.swift.
 
 @Suite("BootstrapIntegration")
 struct BootstrapIntegrationTests {
@@ -50,19 +40,16 @@ struct BootstrapIntegrationTests {
         // Bootstrap.unseal() will throw keychainCredentialsMissing first
         // (no Keychain entry in test env) before reaching key loading.
         // The invariant: no plaintext fallback / silent success.
-        let bootstrap = Bootstrap(env: ["CREDENTIALS_DIRECTORY": dir])
+        let bootstrap = Bootstrap(
+            env: ["CREDENTIALS_DIRECTORY": dir],
+            loadCredentials: { throw KeychainVaultCredentials.KeychainError.itemNotFound }
+        )
         do {
             _ = try await bootstrap.unseal()
-            Issue.record("expected throw — no Keychain entry in test env")
+            Issue.record("expected a throw when no credentials are stored")
         } catch BootstrapError.keychainCredentialsMissing {
-            // Correct: Keychain missing → typed error, no silent fallback.
-            #expect(Bool(true), "keychainCredentialsMissing thrown — no plaintext fallback")
-        } catch BootstrapError.keychainOSError {
-            // Also acceptable: Keychain OS error on headless/CI.
-            #expect(Bool(true), "keychainOSError — Keychain unavailable in CI")
         } catch {
-            // Any throw is acceptable — the point is NO silent success.
-            #expect(Bool(true), "Bootstrap throws rather than silently starting: \(error)")
+            Issue.record("wrong error: \(error)")
         }
     }
 
@@ -80,7 +67,8 @@ struct BootstrapIntegrationTests {
     }
 
     private func tempCredsDir() throws -> String {
-        let dir = "/tmp/sh-creds-\(UUID().uuidString.prefix(8))"
+        let dir = URL(filePath: PathVocabulary.filesystemRoot)
+            .appending(components: "tmp", "sh-creds-\(UUID().uuidString.prefix(8))").path
         try FileManager.default.createDirectory(
             atPath: dir, withIntermediateDirectories: true
         )

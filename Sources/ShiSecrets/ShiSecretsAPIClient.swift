@@ -1,15 +1,4 @@
-// ShiSecretsAPIClient — thin adapter wrapping BrokerClient for the W3+W4 CLI commands.
-//
-// Translates URI-shaped inputs into the existing BrokerClient wire protocol.
-// Does NOT add new wire methods — delegates to the protocol methods that already
-// exist in ProductionBrokerClient (shipped in Waves 1-5).
-//
-// CRIT-4 fix: requestEphemeral() now returns a JTI (not plaintext). The plaintext
-// is stored in an actor-isolated EphemeralStore within this process only. Callers
-// retrieve it via get(jti:) which is single-use (auto-evicts on first call).
-//
-// W3+W4 of features/shi-secrets-uri-scheme-and-plugin-extraction-2026-05-31.md.
-
+import CoreKit
 import Foundation
 import ShiSecretsClient
 import ShiSecretsKit
@@ -39,12 +28,17 @@ private actor EphemeralStore {
 /// for the 9 W3+W4 CLI commands.
 public final class ShiSecretsAPIClient: Sendable {
 
-    private let socket: String
     /// CRIT-4: per-instance ephemeral store; not shared across instances.
     private let ephemeralStore = EphemeralStore()
 
+    private let hanko: Hanko
+
     public init(socket: String) {
-        self.socket = socket
+        self.hanko = Hanko(socketPath: socket)
+    }
+
+    public init(hanko: Hanko) {
+        self.hanko = hanko
     }
 
     // MARK: - Health
@@ -75,17 +69,13 @@ public final class ShiSecretsAPIClient: Sendable {
     // MARK: - URI-shaped operations
 
     public func listURIs(namespace: String?) async throws -> [String] {
-        let client = ProductionBrokerClient(socket: SocketConnection())
-        let filter = namespace.map { "\($0)/*" }
-        let entries = try await client.list(filter: filter)
-        return entries.map { "shi-secret://\($0.name)" }
+        try await hanko.list(namespace: namespace)
     }
 
     /// CRIT-4: returns a JTI (not plaintext). The plaintext is stored in
     /// the actor-isolated EphemeralStore and retrieved via get(jti:).
     public func requestEphemeral(uri: ShiSecretURI) async throws -> String {
-        let client = ProductionBrokerClient(socket: SocketConnection())
-        let plaintext = try await client.get(name: uri.qualifiedKey)
+        let plaintext = try await hanko.get(uri)
         let jti = UUID().uuidString
         await ephemeralStore.store(jti: jti, plaintext: plaintext)
         return jti
@@ -98,13 +88,15 @@ public final class ShiSecretsAPIClient: Sendable {
     }
 
     public func resolveValue(uri: ShiSecretURI) async throws -> String {
-        let client = ProductionBrokerClient(socket: SocketConnection())
-        return try await client.get(name: uri.qualifiedKey)
+        try await hanko.get(uri)
     }
 
     public func set(uri: ShiSecretURI, value: String) async throws {
-        let client = ProductionBrokerClient(socket: SocketConnection())
-        try await client.set(name: uri.qualifiedKey, value: value)
+        try await hanko.set(uri, value: value)
+    }
+
+    public func delete(uri: ShiSecretURI) async throws {
+        try await hanko.delete(uri)
     }
 
     public func rotate(uri: ShiSecretURI) async throws {
@@ -158,7 +150,7 @@ public final class ShiSecretsAPIClient: Sendable {
         return rows
             .filter { row in
                 if let caller = caller, row.callerUid.map({ String($0) }) != caller { return false }
-                if let ns = namespace, !row.secretName.hasPrefix(ns + "/") { return false }
+                if let ns = namespace, !row.secretName.hasPrefix([ns, ""].joined(separator: PathVocabulary.wireSeparator)) { return false }
                 return true
             }
             .map { row in
