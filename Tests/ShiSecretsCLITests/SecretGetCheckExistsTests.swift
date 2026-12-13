@@ -19,7 +19,7 @@ struct SecretGetCheckExistsTests {
         await client.seedListings([entry("hanko/broker-signing-key")])
         let cmd = SecretCommand(client: client) { _ in nil }
 
-        let out = try await cmd.run(subcommand: .get, args: ["hanko/broker-signing-key", SecretGetFlag.checkExists])
+        let out = try await cmd.run(subcommand: .get, args: ["hanko/broker-signing-key", SecretGetFlag.checkExists.rawValue])
 
         #expect(out.stdout.isEmpty)
         #expect(out.stderr.isEmpty)
@@ -33,7 +33,7 @@ struct SecretGetCheckExistsTests {
         let cmd = SecretCommand(client: client) { _ in nil }
 
         await #expect(throws: SecretCommandError.absent(name: "hanko/broker-signing-key")) {
-            _ = try await cmd.run(subcommand: .get, args: [SecretGetFlag.checkExists, "hanko/broker-signing-key"])
+            _ = try await cmd.run(subcommand: .get, args: [SecretGetFlag.checkExists.rawValue, "hanko/broker-signing-key"])
         }
         #expect(await client.getCalls.isEmpty)
     }

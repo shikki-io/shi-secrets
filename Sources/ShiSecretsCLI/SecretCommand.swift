@@ -96,11 +96,10 @@ public struct SecretCommand: Sendable {
         switch subcommand {
         case .get, .fetch:
             // `.fetch` is a transparent alias for `.get` — identical behaviour.
-            guard let name = args.first(where: { $0 != SecretGetFlag.checkExists }) else {
+            guard let name = args.first(where: { $0 != SecretGetFlag.checkExists.rawValue }) else {
                 throw SecretCommandError.missingArgument(name: "name")
             }
-            if args.contains(SecretGetFlag.checkExists) {
-                // Presence only: the listing carries names, never values, so nothing is read.
+            if args.contains(SecretGetFlag.checkExists.rawValue) {
                 let entries = try await client.list(filter: name)
                 guard entries.contains(where: { $0.name == name }) else {
                     throw SecretCommandError.absent(name: name)

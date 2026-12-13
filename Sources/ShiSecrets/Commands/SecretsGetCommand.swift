@@ -41,7 +41,6 @@ public struct SecretsGetCommand {
         let client = ShiSecretsAPIClient(socket: brokerSocket)
 
         if checkExists {
-            // Presence only: the listing carries names, never values, so nothing is read or printed.
             do {
                 return try await client.exists(uri: parsedURI) ? 0 : 1
             } catch {
