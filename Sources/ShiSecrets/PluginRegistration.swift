@@ -60,14 +60,15 @@ public struct ShiSecretsPlugin: PluginCLISurface {
             return try await SecretsListCommand(namespace: ns, json: jsonFlag).run(brokerSocket: socketPath)
 
         case "get":
-            guard let uri = args.first else {
-                fputs("Usage: shi secrets get <uri> [--ephemeral] [--value] [--json]\n", stderr)
+            guard let uri = args.first(where: { $0 != SecretGetFlag.checkExists }) else {
+                fputs("Usage: shi secrets get <uri> [--ephemeral] [--value] [--json] [--check-exists]\n", stderr)
                 return 1
             }
             let ephemeral = args.contains("--ephemeral")
             let valueFlag = args.contains("--value")
             let jsonFlag = args.contains("--json")
-            return try await SecretsGetCommand(uri: uri, ephemeral: ephemeral, value: valueFlag, json: jsonFlag)
+            return try await SecretsGetCommand(uri: uri, ephemeral: ephemeral, value: valueFlag, json: jsonFlag,
+                                          checkExists: args.contains(SecretGetFlag.checkExists))
                 .run(brokerSocket: socketPath)
 
         case "issue":

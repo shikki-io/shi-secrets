@@ -18,12 +18,14 @@ public struct SecretsGetCommand {
     public let ephemeral: Bool
     public let value: Bool
     public let json: Bool
+    public let checkExists: Bool
 
-    public init(uri: String, ephemeral: Bool = false, value: Bool = false, json: Bool = false) {
+    public init(uri: String, ephemeral: Bool = false, value: Bool = false, json: Bool = false, checkExists: Bool = false) {
         self.uri = uri
         self.ephemeral = ephemeral
         self.value = value
         self.json = json
+        self.checkExists = checkExists
     }
 
     public func run(brokerSocket: String) async throws -> Int32 {
@@ -37,6 +39,17 @@ public struct SecretsGetCommand {
         }
 
         let client = ShiSecretsAPIClient(socket: brokerSocket)
+
+        if checkExists {
+            // Presence only: the listing carries names, never values, so nothing is read or printed.
+            do {
+                return try await client.exists(uri: parsedURI) ? 0 : 1
+            } catch {
+                if let code = reportVaultAuthRequired(error, json: json) { return code }
+                fputs("ERROR: \(error.localizedDescription)\n", stderr)
+                return 1
+            }
+        }
 
         if value {
             // BR-SSEC-05: plaintext requires explicit flag; audit-logged + warned.
