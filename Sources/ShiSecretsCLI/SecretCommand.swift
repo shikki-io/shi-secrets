@@ -45,6 +45,8 @@ public struct CLIOutput: Sendable, Equatable {
 
 public enum SecretCommandError: Swift.Error, Sendable, Equatable {
     case missingArgument(name: String)
+    /// `get --check-exists` found no entry with that exact name.
+    case absent(name: String)
     case unknownSubcommand(String)
     case brokerDenied(reason: String)
     /// The `set` call or its value was refused; the text never carries the value.
@@ -94,8 +96,15 @@ public struct SecretCommand: Sendable {
         switch subcommand {
         case .get, .fetch:
             // `.fetch` is a transparent alias for `.get` — identical behaviour.
-            guard let name = args.first else {
+            guard let name = args.first(where: { $0 != SecretGetFlag.checkExists.rawValue }) else {
                 throw SecretCommandError.missingArgument(name: "name")
+            }
+            if args.contains(SecretGetFlag.checkExists.rawValue) {
+                let entries = try await client.list(filter: name)
+                guard entries.contains(where: { $0.name == name }) else {
+                    throw SecretCommandError.absent(name: name)
+                }
+                break
             }
             let plaintext = try await client.get(name: name)
             out.outln(plaintext)
