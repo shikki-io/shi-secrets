@@ -150,6 +150,7 @@ public actor BrokerWireDispatcher {
         //   op    = "read"
         //   ttl   = 300
         let params: SecretGetParams
+        var asksForValue = false
         do {
             // Try Shape A first (full canonical params).
             if let canonical = try? decodeParams(SecretGetParams.self, from: request.params) {
@@ -169,6 +170,7 @@ public actor BrokerWireDispatcher {
                 // Try Shape B: { name: String } — translate to canonical form.
                 struct NameOnlyParams: Decodable { let name: String }
                 let nameParams = try decodeParams(NameOnlyParams.self, from: request.params)
+                asksForValue = true
                 // HIGH-5 fix (@security panel): derive `sub` from the kernel-
                 // reported peer credentials (uid + getpwuid), NOT from the
                 // attacker-controlled USER environment variable. Mismatched
@@ -218,6 +220,16 @@ public actor BrokerWireDispatcher {
 
         if case let .boundPlaintext(_, plaintext) = response {
             return WireResponse(id: request.id, result: .string(plaintext))
+        }
+
+        // A name-only call asks for the value. When the vault has none, the daemon falls
+        // back to a token for callers that can use one; answering that to a caller that
+        // wants a string made every missing name an unreadable reply.
+        if asksForValue, case .ephemeralToken = response {
+            return WireResponse(id: request.id, error: WireError(
+                code: WireErrorCode.secretNotFound,
+                message: "no secret named '\(params.name ?? params.scope)' in the vault, or its value is empty"
+            ))
         }
 
         do {

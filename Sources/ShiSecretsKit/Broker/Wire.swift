@@ -39,6 +39,8 @@ public enum WireErrorCode {
     // command. See `VaultAuthRequired`. -32603 stays for real internal errors.
     public static let notLoggedIn     = -32004
     public static let vaultLocked     = -32005
+    /// A name-only `secret.get` for a name the vault does not hold, or holds empty.
+    public static let secretNotFound  = -32006
 }
 
 /// Untyped JSON tree for `params` and `result` payloads where the wire
