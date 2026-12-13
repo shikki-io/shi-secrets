@@ -11,6 +11,24 @@ Versioning is semantic with a `0.` major, so a **minor may break**: SwiftPM
 treats `0.y.z` the way it treats a major, and consumers declaring
 `from: "0.9.1"` do **not** pick up `0.10.0` automatically.
 
+## 0.11.2 — 2026-12-14
+
+### Changed
+
+- **SwiftMCP floor lowered from `0.7.0` to `0.5.0`** (#79). 0.7.0 pulls NetKit 3.x into
+  the graph, which a consumer still on NetKit 2.x cannot resolve; 0.5.0 and 0.6.0 do not
+  depend on NetKit. A library declares the lowest version it needs, so the pin is now
+  `from: "0.5.0"`. The resolved version in this repo stays 0.7.0.
+- **The broker's peer check binds to the caller's team ID, and the broker has a hardened
+  release script** (#62, BR-H-04). `BrokerdSettings.requirePeerTeamID` and
+  `scripts/release-brokerd.sh` are new.
+
+### Fixed
+
+- **The master-password hint names a command that exists** (#76). The broker log and the
+  re-encrypt message pointed at `shi secrets setup master-password`, which the installed
+  `shi` does not have; they now say `hanko setup master-password --email <email>`.
+
 ## 0.11.1 — 2026-12-14
 
 ### Changed
