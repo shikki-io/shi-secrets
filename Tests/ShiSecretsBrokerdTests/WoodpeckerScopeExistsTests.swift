@@ -74,7 +74,8 @@ struct WoodpeckerScopeExistsTests {
             while let r = rest.range(of: "--scope ") {
                 let after = rest[r.upperBound...]
                 let token = after.prefix { !$0.isWhitespace }
-                if !token.isEmpty { found.append(String(token)) }
+                let isShellVariable = token.hasPrefix("$") || token.hasPrefix("\"$")
+                if !token.isEmpty && !isShellVariable { found.append(String(token)) }
                 rest = after
             }
         }
