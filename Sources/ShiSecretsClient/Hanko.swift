@@ -53,6 +53,11 @@ public struct Hanko: Sendable {
         try await backend.delete(name: uri.qualifiedKey)
     }
 
+    /// Whether the vault holds an entry with exactly this name. Reads the listing, never a value.
+    public func exists(_ uri: ShiSecretURI) async throws -> Bool {
+        try await backend.list(filter: uri.qualifiedKey).contains { $0.name == uri.qualifiedKey }
+    }
+
     /// Secret URIs, never values.
     public func list(namespace: String?) async throws -> [String] {
         let filter = namespace.map { [$0, "*"].joined(separator: PathVocabulary.wireSeparator) }
