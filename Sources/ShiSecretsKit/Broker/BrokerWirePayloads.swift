@@ -96,6 +96,24 @@ public enum BrokerWire {
         public let scope: String
     }
 
+    /// `allRepositories` is sent only when no repository is named.
+    public struct GitHubReadParams: Codable, Sendable {
+        public let org: String
+        public let repositories: [String]?
+        public let allRepositories: Bool?
+
+        public init(org: String, repositories: [String]?, allRepositories: Bool?) {
+            self.org = org
+            self.repositories = repositories
+            self.allRepositories = allRepositories
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case org, repositories
+            case allRepositories = "all_repositories"
+        }
+    }
+
     public struct Acknowledgement: Codable, Sendable {
         public let ok: Bool
         public init(ok: Bool = true) { self.ok = ok }

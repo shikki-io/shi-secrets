@@ -9,13 +9,13 @@ public protocol SystemdCredsRunner: Sendable {
     /// - Parameter data: plaintext 64-byte vault key pair
     /// - Returns: opaque sealed blob
     /// - Throws: `VaultKeyCustodyError.tpmUnavailable(reason:)` when TPM2 is absent
-    func encrypt(_ data: Data) async throws -> Data
+    func encrypt(_ data: Data) async throws(VaultKeyCustodyError) -> Data
 
     /// Decrypt (unseal) the sealed blob and return the original plaintext.
     /// - Parameter blob: sealed blob produced by `encrypt`
     /// - Returns: original plaintext
     /// - Throws: `VaultKeyCustodyError.tpmUnavailable(reason:)` on TPM error
-    func decrypt(_ blob: Data) async throws -> Data
+    func decrypt(_ blob: Data) async throws(VaultKeyCustodyError) -> Data
 }
 
 // MARK: - Linux implementation
@@ -35,7 +35,7 @@ public struct ProductionSystemdCredsRunner: SystemdCredsRunner, Sendable {
     }
 
     /// PCR 0 and 7 bind the blob to the firmware and Secure Boot state, so a tampered boot cannot unseal it.
-    public func encrypt(_ data: Data) async throws -> Data {
+    public func encrypt(_ data: Data) async throws(VaultKeyCustodyError) -> Data {
         let blob = try await runProcess(
             arguments: [
                 "systemd-creds", "encrypt",
@@ -54,7 +54,7 @@ public struct ProductionSystemdCredsRunner: SystemdCredsRunner, Sendable {
         return blob
     }
 
-    public func decrypt(_ blob: Data) async throws -> Data {
+    public func decrypt(_ blob: Data) async throws(VaultKeyCustodyError) -> Data {
         let blob = try await runProcess(
             arguments: [
                 "systemd-creds", "decrypt",
@@ -75,7 +75,7 @@ public struct ProductionSystemdCredsRunner: SystemdCredsRunner, Sendable {
 
     /// One `systemd-creds` run through ShellKit (timeout, SIGTERM/SIGKILL
     /// escalation, concurrency cap) — never a raw `Process`.
-    private func runProcess(arguments: [String], stdin: Data) async throws -> Data {
+    private func runProcess(arguments: [String], stdin: Data) async throws(VaultKeyCustodyError) -> Data {
         let result: ShellCommandResult
         do {
             result = try await executor.run(
@@ -127,7 +127,7 @@ public struct SystemdCredsCustody: VaultKeyCustody, Sendable {
         "systemd-creds (linux, tpm2, blob=\(blobPath))"
     }
 
-    public func load() async throws -> SymmetricKeyPair? {
+    public func load() async throws(VaultKeyCustodyError) -> SymmetricKeyPair? {
         guard FileManager.default.fileExists(atPath: blobPath) else {
             return nil
         }
@@ -138,23 +138,25 @@ public struct SystemdCredsCustody: VaultKeyCustody, Sendable {
         return try deserializeVaultKeyPair(plaintext)
     }
 
-    public func store(_ keys: SymmetricKeyPair) async throws {
+    public func store(_ keys: SymmetricKeyPair) async throws(VaultKeyCustodyError) {
         let plaintext = serializeVaultKeyPair(keys)
         let blob = try await runner.encrypt(plaintext)
         let dir = URL(fileURLWithPath: blobPath).deletingLastPathComponent().path
-        try FileManager.default.createDirectory(
-            atPath: dir, withIntermediateDirectories: true
-        )
-        try blob.write(to: URL(fileURLWithPath: blobPath), options: [.atomic])
-        try FileManager.default.setAttributes(
-            [.posixPermissions: NSNumber(value: Int16(0o600))],
-            ofItemAtPath: blobPath
-        )
+        try VaultKeyCustodyError.mapping {
+            try FileManager.default.createDirectory(
+                atPath: dir, withIntermediateDirectories: true
+            )
+            try blob.write(to: URL(fileURLWithPath: blobPath), options: [.atomic])
+            try FileManager.default.setAttributes(
+                [.posixPermissions: NSNumber(value: Int16(0o600))],
+                ofItemAtPath: blobPath
+            )
+        }
     }
 
-    public func clear() async throws {
+    public func clear() async throws(VaultKeyCustodyError) {
         guard FileManager.default.fileExists(atPath: blobPath) else { return }
-        try FileManager.default.removeItem(atPath: blobPath)
+        try VaultKeyCustodyError.mapping { try FileManager.default.removeItem(atPath: blobPath) }
     }
 }
 
@@ -176,19 +178,19 @@ public struct SystemdCredsCustody: VaultKeyCustody, Sendable {
         "systemd-creds (unavailable on this platform)"
     }
 
-    public func load() async throws -> SymmetricKeyPair? {
+    public func load() async throws(VaultKeyCustodyError) -> SymmetricKeyPair? {
         throw VaultKeyCustodyError.tpmUnavailable(
             reason: "systemd-creds is only available on Linux"
         )
     }
 
-    public func store(_ keys: SymmetricKeyPair) async throws {
+    public func store(_ keys: SymmetricKeyPair) async throws(VaultKeyCustodyError) {
         throw VaultKeyCustodyError.tpmUnavailable(
             reason: "systemd-creds is only available on Linux"
         )
     }
 
-    public func clear() async throws {
+    public func clear() async throws(VaultKeyCustodyError) {
     }
 }
 
@@ -210,14 +212,14 @@ public struct FakeSystemdCredsRunner: SystemdCredsRunner, Sendable {
         self.forcedError = forcedError
     }
 
-    public func encrypt(_ data: Data) async throws -> Data {
+    public func encrypt(_ data: Data) async throws(VaultKeyCustodyError) -> Data {
         if let err = forcedError { throw err }
         var out = Data([0xFE])
         out.append(contentsOf: data.map { $0 ^ 0xFF })
         return out
     }
 
-    public func decrypt(_ blob: Data) async throws -> Data {
+    public func decrypt(_ blob: Data) async throws(VaultKeyCustodyError) -> Data {
         if let err = forcedError { throw err }
         guard blob.first == 0xFE else {
             throw VaultKeyCustodyError.tpmUnavailable(reason: "fake: bad magic tag")

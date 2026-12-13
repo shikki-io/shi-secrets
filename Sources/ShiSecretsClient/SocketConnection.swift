@@ -36,23 +36,31 @@ public struct SocketConnection: Sendable {
 
     /// Open a connection, send the request frame, read one response
     /// frame, close. Throws on socket open / IO / decode failure.
-    public func roundTrip(_ request: WireRequest) async throws -> WireResponse {
+    public func roundTrip(_ request: WireRequest) async throws(BrokerClientError) -> WireResponse {
         let fd = try openConnection(path: socketPath)
         defer { close(fd) }
 
         // Send framed request
-        let outFrame = try encodeWireFrame(request)
+        let outFrame: Data
+        do {
+            outFrame = try encodeWireFrame(request)
+        } catch {
+            throw .wireDecodeFailed("request does not fit a wire frame: \(error)")
+        }
         try writeAll(fd: fd, data: outFrame)
 
         // Read response frame
         let inFrame = try readFrame(fd: fd)
-        let resp = try JSONDecoder.secrets.decode(WireResponse.self, from: inFrame)
-        return resp
+        do {
+            return try JSONDecoder.secrets.decode(WireResponse.self, from: inFrame)
+        } catch {
+            throw .wireDecodeFailed("response is not a wire frame: \(error)")
+        }
     }
 
     // MARK: - Internal IO
 
-    private func openConnection(path: String) throws -> Int32 {
+    private func openConnection(path: String) throws(BrokerClientError) -> Int32 {
         let sock = socket(AF_UNIX, Int32(SOCK_STREAM), 0)
         guard sock >= 0 else {
             throw BrokerClientError.socketUnavailable(path: path, errno: errno)
@@ -87,22 +95,22 @@ public struct SocketConnection: Sendable {
         return sock
     }
 
-    private func writeAll(fd: Int32, data: Data) throws {
-        try data.withUnsafeBytes { rawPtr in
+    private func writeAll(fd: Int32, data: Data) throws(BrokerClientError) {
+        let failure: Int32? = data.withUnsafeBytes { rawPtr in
             var remaining = data.count
             var cursor = rawPtr.baseAddress!
             while remaining > 0 {
                 let n = write(fd, cursor, remaining)
-                if n <= 0 {
-                    throw BrokerClientError.socketUnavailable(path: socketPath, errno: errno)
-                }
+                if n <= 0 { return errno }
                 cursor = cursor.advanced(by: n)
                 remaining -= n
             }
+            return nil
         }
+        if let failure { throw .socketUnavailable(path: socketPath, errno: failure) }
     }
 
-    private func readFrame(fd: Int32) throws -> Data {
+    private func readFrame(fd: Int32) throws(BrokerClientError) -> Data {
         var buffer = Data()
         var readBuf = [UInt8](repeating: 0, count: 4096)
         while true {

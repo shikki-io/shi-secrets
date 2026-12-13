@@ -16,10 +16,12 @@ public struct MasterPasswordEntry: Codable, Sendable, Equatable, CustomStringCon
     public var description: String { "MasterPasswordEntry(email: \(email), password: <redacted>)" }
 }
 
-public enum MasterPasswordStoreError: Error, Sendable, Equatable, CustomStringConvertible {
+public enum MasterPasswordStoreError: LocalizedError, Sendable, Equatable, CustomStringConvertible {
     case malformed
     case osError(status: Int32)
     case gateDenied(String)
+
+    public var errorDescription: String? { description }
 
     public var description: String {
         switch self {
@@ -35,14 +37,14 @@ public enum MasterPasswordStoreError: Error, Sendable, Equatable, CustomStringCo
 /// The production gate is Touch ID. A refusal throws; the daemon then stays
 /// locked and says why in `vault.status`.
 public protocol BiometricGate: Sendable {
-    func authenticate(reason: String) async throws
+    func authenticate(reason: String) async throws(MasterPasswordStoreError)
 }
 
 /// Where the master password lives. Reads go through a `BiometricGate`.
 public protocol MasterPasswordStore: Sendable {
     /// The stored entry, nil when none was saved. Throws when the gate refuses.
-    func read() async throws -> MasterPasswordEntry?
-    func write(_ entry: MasterPasswordEntry) async throws
+    func read() async throws(MasterPasswordStoreError) -> MasterPasswordEntry?
+    func write(_ entry: MasterPasswordEntry) async throws(MasterPasswordStoreError)
     func delete() async
 }
 
@@ -57,13 +59,13 @@ public actor InMemoryMasterPasswordStore: MasterPasswordStore {
         self.gate = gate
     }
 
-    public func read() async throws -> MasterPasswordEntry? {
+    public func read() async throws(MasterPasswordStoreError) -> MasterPasswordEntry? {
         readCount += 1
         if let gate { try await gate.authenticate(reason: "Unlock the shikki vault") }
         return entry
     }
 
-    public func write(_ entry: MasterPasswordEntry) async throws { self.entry = entry }
+    public func write(_ entry: MasterPasswordEntry) async throws(MasterPasswordStoreError) { self.entry = entry }
     public func delete() async { entry = nil }
 }
 
@@ -99,7 +101,7 @@ public struct SecItemMasterPasswordStore: MasterPasswordStore {
         ]
     }
 
-    public func read() async throws -> MasterPasswordEntry? {
+    public func read() async throws(MasterPasswordStoreError) -> MasterPasswordEntry? {
         var query = baseQuery
         query[kSecReturnData] = true
         query[kSecMatchLimit] = kSecMatchLimitOne
@@ -119,8 +121,13 @@ public struct SecItemMasterPasswordStore: MasterPasswordStore {
         }
     }
 
-    public func write(_ entry: MasterPasswordEntry) async throws {
-        let data = try JSONEncoder.secrets.encode(entry)
+    public func write(_ entry: MasterPasswordEntry) async throws(MasterPasswordStoreError) {
+        let data: Data
+        do {
+            data = try JSONEncoder.secrets.encode(entry)
+        } catch {
+            throw .malformed
+        }
         SecItemDelete(baseQuery as CFDictionary)
         var query = baseQuery
         query[kSecValueData] = data
@@ -143,20 +150,19 @@ import LocalAuthentication
 public struct TouchIDGate: BiometricGate {
     public init() {}
 
-    public func authenticate(reason: String) async throws {
+    public func authenticate(reason: String) async throws(MasterPasswordStoreError) {
         let context = LAContext()
         var availability: NSError?
         guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &availability) else {
             throw MasterPasswordStoreError.gateDenied(availability?.localizedDescription ?? "no authentication available")
         }
+        let approved: Bool
         do {
-            let ok = try await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)
-            if !ok { throw MasterPasswordStoreError.gateDenied("not approved") }
-        } catch let error as MasterPasswordStoreError {
-            throw error
+            approved = try await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)
         } catch {
-            throw MasterPasswordStoreError.gateDenied(error.localizedDescription)
+            throw .gateDenied(error.localizedDescription)
         }
+        guard approved else { throw .gateDenied("not approved") }
     }
 }
 #endif

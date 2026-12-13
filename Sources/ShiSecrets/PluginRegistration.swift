@@ -18,12 +18,14 @@ public struct ShiSecretsPlugin: PluginCLISurface {
     public static let subVerbs: [String] = [
         "list",
         "get",
+        "issue",
         "set",
         "status",
         "secrets-to-env",
         "to-env",
         "delete",
         "cutover",
+        "install",
         "rotate",
         "blast-radius",
         "revoke",
@@ -58,28 +60,36 @@ public struct ShiSecretsPlugin: PluginCLISurface {
             return try await SecretsListCommand(namespace: ns, json: jsonFlag).run(brokerSocket: socketPath)
 
         case "get":
-            guard let uri = args.first else {
-                fputs("Usage: shi secrets get <uri> [--ephemeral] [--value] [--json]\n", stderr)
+            guard let uri = args.first(where: { $0 != SecretGetFlag.checkExists.rawValue }) else {
+                fputs("Usage: shi secrets get <uri> [--ephemeral] [--value] [--json] [--check-exists]\n", stderr)
                 return 1
             }
             let ephemeral = args.contains("--ephemeral")
             let valueFlag = args.contains("--value")
             let jsonFlag = args.contains("--json")
-            return try await SecretsGetCommand(uri: uri, ephemeral: ephemeral, value: valueFlag, json: jsonFlag)
+            return try await SecretsGetCommand(uri: uri, ephemeral: ephemeral, value: valueFlag, json: jsonFlag,
+                                          checkExists: args.contains(SecretGetFlag.checkExists.rawValue))
                 .run(brokerSocket: socketPath)
 
+        case "issue":
+            return await SecretsIssueCommand.run(args: args, brokerSocket: socketPath)
+
         case "set":
-            guard let arg = args.first else {
-                fputs("Usage: shi secrets set <uri>=<value> [--json]\n", stderr)
+            let command: SecretsSetCommand
+            do {
+                command = try SecretsSetCommand.parse(args: args)
+            } catch {
+                fputs("ERROR: \(error)\nUsage: shi secrets set <uri>=<value> | <uri> --stdin | <uri> --from-file PATH [--json]\n", stderr)
                 return 1
             }
-            let jsonFlag = args.contains("--json")
-            return try await SecretsSetCommand(uriEqualsValue: arg, json: jsonFlag)
-                .run(brokerSocket: socketPath)
+            return try await command.run(brokerSocket: socketPath)
 
         case "status":
             let jsonFlag = args.contains("--json")
             return try await SecretsStatusCommand(json: jsonFlag).run(brokerSocket: socketPath)
+
+        case "install":
+            return HankoInstall.runCommand(arguments: args)
 
         case "cutover":
             return await HankoCutover.runCommand(apply: args.contains("--apply"), brokerSocket: socketPath)

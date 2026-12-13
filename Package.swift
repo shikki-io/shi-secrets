@@ -49,6 +49,7 @@ let package = Package(
             dependencies: [
                 "ShiSecretsKit",
                 .product(name: "Crypto", package: "swift-crypto"),
+                .product(name: "CryptoExtras", package: "swift-crypto"),
             ]
         ),
         .target(
@@ -143,7 +144,10 @@ let package = Package(
         ),
         .testTarget(
             name: "ShiSecretsDriversTests",
-            dependencies: ["ShiSecretsDrivers", "ShiSecretsKit"]
+            dependencies: [
+                "ShiSecretsDrivers", "ShiSecretsKit",
+                .product(name: "CryptoExtras", package: "swift-crypto"),
+            ]
         ),
         .testTarget(
             name: "ShiSecretsBrokerdTests",
@@ -152,6 +156,8 @@ let package = Package(
                 "ShiSecretsBrokerd",
                 "ShiSecretsKit",
                 "ShiSecretsDrivers",
+                "ShiSecretsClient",
+                .product(name: "Crypto", package: "swift-crypto"),
                 // Bug 3 fix tests: SecretsBrokerdCommand lives in ShiSecrets.
                 "ShiSecrets",
                 .product(name: "CoreKitTestSupport", package: "CoreKit"),
