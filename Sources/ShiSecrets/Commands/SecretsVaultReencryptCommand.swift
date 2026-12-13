@@ -21,7 +21,7 @@ public struct SecretsVaultReencryptCommand {
         do {
             let status = try await client.vaultStatus()
             if status.locked {
-                fputs("The vault is locked\(status.reason.map { " (\($0))" } ?? ""). It unlocks with Touch ID when the screen unlocks (needs `shi secrets setup master-password` done once)\n", stderr)
+                fputs("The vault is locked\(status.reason.map { " (\($0))" } ?? ""). It unlocks with Touch ID when the screen unlocks (needs `hanko setup master-password --email <email>` done once)\n", stderr)
                 return 2
             }
             let report = try await client.vaultReencryptSafe(apply: apply)

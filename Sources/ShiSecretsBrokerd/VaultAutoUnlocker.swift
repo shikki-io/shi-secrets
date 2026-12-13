@@ -22,7 +22,7 @@ public actor VaultAutoUnlocker {
             case .alreadyUnlocked: return "auto-unlock: already unlocked"
             case .unlocked: return "auto-unlock: unlocked from the Keychain master password"
             case .noStoredPassword:
-                return "auto-unlock: no master password stored (run `shi secrets setup master-password`)"
+                return "auto-unlock: no master password stored (run `hanko setup master-password --email <email>`)"
             case .gateDenied(let why): return "auto-unlock: refused, \(why)"
             case .failed(let why): return "auto-unlock: failed, \(why)"
             }
