@@ -222,9 +222,6 @@ public actor BrokerWireDispatcher {
             return WireResponse(id: request.id, result: .string(plaintext))
         }
 
-        // A name-only call asks for the value. When the vault has none, the daemon falls
-        // back to a token for callers that can use one; answering that to a caller that
-        // wants a string made every missing name an unreadable reply.
         if asksForValue, case .ephemeralToken = response {
             return WireResponse(id: request.id, error: WireError(
                 code: WireErrorCode.secretNotFound,
