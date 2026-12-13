@@ -102,6 +102,26 @@ struct BrokerWireDispatchBoundPlaintextTests {
         #expect(value == "hello-world", "T05: plaintext must be the vault value")
     }
 
+    // MARK: - Missing name
+
+    @Test("a name-only secret.get for a name the vault lacks answers secretNotFound, not a token object")
+    func test_nameOnlyGet_missingName_answersNotFound() async throws {
+        let (dispatcher, socket, _, _) = try await makeDispatcher(
+            scopeAllowlist: ["test-key", "absent-key"]
+        )
+        defer { Task { await socket.shutdown() } }
+
+        let req = WireRequest(
+            method: "secret.get",
+            params: .object(["name": .string("absent-key")]),
+            id: "missing"
+        )
+        let response = await dispatcher.dispatch(req, peerUid: UInt32(geteuid()))
+
+        #expect(response.result == nil, "a missing value must not come back as a result the client cannot read")
+        #expect(response.error?.code == WireErrorCode.secretNotFound)
+    }
+
     // MARK: - T06
 
     @Test("T06 encodes_ephemeralToken_unchanged — MCP caller still gets object envelope")

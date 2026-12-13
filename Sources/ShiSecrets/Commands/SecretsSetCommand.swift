@@ -1,55 +1,59 @@
-// SecretsSetCommand — `shi secrets set <uri>=<value>`
-//
-// Writes a secret through broker → backend.
-// Invalidates cache on success.
-// TP-SSEC-09: writes through broker → backend, invalidates cache.
-//
-// W3+W4 of features/shi-secrets-uri-scheme-and-plugin-extraction-2026-05-31.md.
-
 import Foundation
 import ShiSecretsClient
 import ShiSecretsKit
 
-/// `shi secrets set <uri>=<value> [--json]`
+/// `shi secrets set`: `<uri>=<value>`, `<uri>=-`, `<uri> --stdin` or `<uri> --from-file PATH`.
 ///
-/// Value may be supplied as `<uri>=<value>` positional argument,
-/// or as `-` to read from stdin (avoids shell history per BR-CRED-01).
+/// Writes through the broker. A value is never printed back, not even in an error:
+/// only the name and its size.
 public struct SecretsSetCommand {
 
-    public let uriEqualsValue: String
+    public typealias Source = SecretSetInput.Source
+    public typealias Refusal = SecretSetInput.Refusal
+
+    public let uri: String
+    public let source: Source
     public let json: Bool
 
-    public init(uriEqualsValue: String, json: Bool = false) {
-        self.uriEqualsValue = uriEqualsValue
+    public init(uri: String, source: Source, json: Bool = false) {
+        self.uri = uri
+        self.source = source
         self.json = json
     }
 
-    public func run(brokerSocket: String) async throws -> Int32 {
-        // Parse `<uri>=<value>` form.
-        guard let eqIdx = uriEqualsValue.firstIndex(of: "=") else {
-            fputs("ERROR: argument must be in <uri>=<value> form.\n", stderr)
-            return 1
-        }
-        let rawURI = String(uriEqualsValue[uriEqualsValue.startIndex..<eqIdx])
-        let rawValue = String(uriEqualsValue[uriEqualsValue.index(after: eqIdx)...])
+    /// The command a `set` call asks for. `args` are the words after `set`.
+    public static func parse(args: [String]) throws(Refusal) -> SecretsSetCommand {
+        let input = try SecretSetInput.parse(args: args)
+        return SecretsSetCommand(uri: input.target, source: input.source, json: input.json)
+    }
 
-        // Resolve value: "-" means read from stdin.
+    public static func value(
+        from source: Source,
+        standardInput: () -> Data = { FileHandle.standardInput.readDataToEndOfFile() },
+        readFile: (String) throws -> Data = { try Data(contentsOf: URL(filePath: $0)) }
+    ) throws(Refusal) -> String {
+        try SecretSetInput.value(from: source, standardInput: standardInput, readFile: readFile)
+    }
+
+    /// `message` with every occurrence of `secret` replaced by its size.
+    public static func scrub(_ message: String, secret: String) -> String {
+        SecretSetInput.scrub(message, secret: secret)
+    }
+
+    public func run(brokerSocket: String) async throws -> Int32 {
         let resolvedValue: String
-        if rawValue == "-" {
-            guard let line = readLine(strippingNewline: true) else {
-                fputs("ERROR: no value on stdin\n", stderr)
-                return 1
-            }
-            resolvedValue = line
-        } else {
-            resolvedValue = rawValue
+        do {
+            resolvedValue = try Self.value(from: source)
+        } catch {
+            fputs("ERROR: \(error)\n", stderr)
+            return 1
         }
 
         let parsedURI: ShiSecretURI
         do {
-            parsedURI = try ShiSecretURI.parse(rawURI)
+            parsedURI = try ShiSecretURI.parse(uri)
         } catch {
-            fputs("ERROR: \(error.localizedDescription)\n", stderr)
+            fputs("ERROR: \(Self.scrub(error.localizedDescription, secret: resolvedValue))\n", stderr)
             return 1
         }
 
@@ -57,14 +61,14 @@ public struct SecretsSetCommand {
         do {
             try await client.set(uri: parsedURI, value: resolvedValue)
             if json {
-                print("{\"uri\":\"\(rawURI)\",\"status\":\"ok\"}")
+                print("{\"uri\":\"\(uri)\",\"status\":\"ok\"}")
             } else {
-                fputs("set \(rawURI) OK\n", stderr)
+                fputs("set \(uri) OK (\(resolvedValue.utf8.count) bytes)\n", stderr)
             }
             return 0
         } catch {
             if let code = reportVaultAuthRequired(error, json: json) { return code }
-            fputs("ERROR: \(error.localizedDescription)\n", stderr)
+            fputs("ERROR: \(Self.scrub(error.localizedDescription, secret: resolvedValue))\n", stderr)
             return 1
         }
     }
