@@ -11,6 +11,47 @@ Versioning is semantic with a `0.` major, so a **minor may break**: SwiftPM
 treats `0.y.z` the way it treats a major, and consumers declaring
 `from: "0.9.1"` do **not** pick up `0.10.0` automatically.
 
+## 0.11.0 — 2026-12-13
+
+A minor on a `0.` major, so it may break: **`BrokerClient` changed shape** (see
+Changed). Consumers declaring `from: "0.10.0"` do not pick it up automatically.
+
+### Added
+
+- **The vault locks with the device and opens unattended** (#53, specs 7c2e9a14
+  and 02b4fc9d). The broker locks when the screen locks, opens again from the
+  login keychain without a prompt, keeps its session alive and names it when it
+  is gone (#63), and re-encrypts legacy plaintext items safely
+  (`secrets vault-reencrypt`). Agents are scoped by token, and the RBAC mode is
+  a setting (`[rbac] mode`, default `owner-ambient`).
+- **`secret.rotate` works in the real broker**, with the GitHub, Brevo, OVH and
+  Woodpecker drivers, and rotation on a clock.
+- **`hanko`, `hankod` and `hanko-mcp`**: one interface behind `shi secrets`, the
+  daemon wrapper and the MCP server. `hanko install` puts the binaries where
+  `hanko cutover` looks for them.
+- **`hanko issue github-read`** mints a read-only GitHub token per CI run from
+  the GitHub App.
+- **`get --field`** returns one part of an item: `username`, `password`, `totp`,
+  `uri`, `notes` or a custom field (#74). **`get --check-exists`** answers by
+  exit status alone and reads no value.
+- **`set` reads its value whole** with `--stdin` and `--from-file`, and never
+  prints it.
+- Wire errors for expected vault states: `-32004` not logged in, `-32005`
+  locked, `-32006` no such secret, `-32007` the item exists but the asked field
+  is absent or empty. Each says which, and carries the remedy command.
+
+### Changed
+
+- **`BrokerClient`**: every method is typed-throws (`BrokerClientError`), and
+  `get(name:field:)` is the requirement, with `get(name:)` as an extension.
+  Conformers must adopt both. `BrokerClientError` gains `.vaultAuthRequired`.
+- **`get` on a login item answers its password**, not an empty value. A login's
+  notes are `notes`, no longer `value`; a secure note still answers its text.
+- A missing name answers `secretNotFound` instead of a token object the client
+  could not decode.
+- Dependencies: ShellKit 0.14.0 (#73).
+- Fleet lint rules run in the hooks; existing findings are baselined (#64, #65).
+
 ## 0.10.0 — 2026-11-15
 
 ### Changed
