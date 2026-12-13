@@ -23,7 +23,7 @@ let package = Package(
         // TEST-ONLY: HTTP server for FakeVaultwardenServer in ShiSecretsE2ETests.
         // Never linked into the broker binary or any library product.
         .package(url: "https://github.com/vapor/vapor.git", from: "4.99.0"),
-        .package(url: "https://github.com/shikki-io/ShellKit.git", from: "0.4.0"),
+        .package(url: "https://github.com/shikki-io/ShellKit.git", from: "0.14.0"),
         .package(url: "https://github.com/FJ-Studios/CoreKit.git", from: "0.9.2"),
         .package(url: "https://github.com/obyw-one/SwiftMCP.git", .upToNextMinor(from: "0.4.1")),
         .package(url: "https://github.com/apple/swift-log.git", from: "1.5.0"),
