@@ -11,6 +11,16 @@ Versioning is semantic with a `0.` major, so a **minor may break**: SwiftPM
 treats `0.y.z` the way it treats a major, and consumers declaring
 `from: "0.9.1"` do **not** pick up `0.10.0` automatically.
 
+## 0.11.1 — 2026-12-14
+
+### Changed
+
+- **SwiftMCP floor raised from `0.4.1` to `0.7.0`** (#77). 0.11.0 pinned
+  `.upToNextMinor(from: "0.4.1")`, which is `0.4.1..<0.5.0` and cannot resolve in a
+  graph that holds SwiftMCP 0.6 or 0.7, so a consumer on the current SwiftMCP could
+  not take 0.11.0. The pin is now `from: "0.7.0"`. `HankoMCPKit` needed no source
+  change; NetKit 3.3.0 joins the graph as SwiftMCP's own dependency.
+
 ## 0.11.0 — 2026-12-13
 
 A minor on a `0.` major, so it may break: **`BrokerClient` changed shape** (see
