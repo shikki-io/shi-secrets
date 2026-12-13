@@ -87,6 +87,10 @@ public final class ShiSecretsAPIClient: Sendable {
         await ephemeralStore.consume(jti: jti)
     }
 
+    public func exists(uri: ShiSecretURI) async throws -> Bool {
+        try await hanko.exists(uri)
+    }
+
     public func resolveValue(uri: ShiSecretURI) async throws -> String {
         try await hanko.get(uri)
     }

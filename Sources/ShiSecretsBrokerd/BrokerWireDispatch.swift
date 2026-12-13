@@ -1,4 +1,5 @@
 import Foundation
+import ShiSecretsDrivers
 import ShiSecretsKit
 
 public actor BrokerWireDispatcher {
@@ -11,17 +12,20 @@ public actor BrokerWireDispatcher {
     /// Agent identities, scoped tokens and the presence gate. Nil keeps the
     /// legacy owner-uid-only behaviour (tests, dev mode).
     private let rbac: RBACPolicy?
+    private let githubTokens: any GitHubTokenIssuing
 
     public init(
         daemon: BrokerDaemon,
         bridge: MCPBridge,
         ownerUid: UInt32 = UInt32(getuid()),
-        rbac: RBACPolicy? = nil
+        rbac: RBACPolicy? = nil,
+        githubTokens: any GitHubTokenIssuing = GitHubAppTokenIssuer()
     ) {
         self.daemon = daemon
         self.bridge = bridge
         self.ownerUid = ownerUid
         self.rbac = rbac
+        self.githubTokens = githubTokens
     }
 
     /// The `secret.*` verbs the agent registry guards.
@@ -83,6 +87,9 @@ public actor BrokerWireDispatcher {
         case "agent.revoke":
             return await dispatchAgentRevoke(request, peerUid: peerUid)
 
+        case GitHubReadRequest.wireMethod:
+            return await dispatchGitHubRead(request, peerUid: peerUid)
+
         case "secret.get":
             return await dispatchSecretGet(request, peerUid: peerUid, agent: agent)
 
@@ -143,6 +150,7 @@ public actor BrokerWireDispatcher {
         //   op    = "read"
         //   ttl   = 300
         let params: SecretGetParams
+        var asksForValue = false
         do {
             // Try Shape A first (full canonical params).
             if let canonical = try? decodeParams(SecretGetParams.self, from: request.params) {
@@ -162,6 +170,7 @@ public actor BrokerWireDispatcher {
                 // Try Shape B: { name: String } — translate to canonical form.
                 struct NameOnlyParams: Decodable { let name: String }
                 let nameParams = try decodeParams(NameOnlyParams.self, from: request.params)
+                asksForValue = true
                 // HIGH-5 fix (@security panel): derive `sub` from the kernel-
                 // reported peer credentials (uid + getpwuid), NOT from the
                 // attacker-controlled USER environment variable. Mismatched
@@ -213,6 +222,13 @@ public actor BrokerWireDispatcher {
             return WireResponse(id: request.id, result: .string(plaintext))
         }
 
+        if asksForValue, case .ephemeralToken = response {
+            return WireResponse(id: request.id, error: WireError(
+                code: WireErrorCode.secretNotFound,
+                message: "no secret named '\(params.name ?? params.scope)' in the vault, or its value is empty"
+            ))
+        }
+
         do {
             return try response.toWireResponse(id: request.id)
         } catch {
@@ -224,6 +240,100 @@ public actor BrokerWireDispatcher {
                 )
             )
         }
+    }
+
+    // MARK: - credential.github-read
+
+    /// Issues a read-only GitHub token to the owner uid, within the caller's scopes.
+    ///
+    /// One audit row per repository asked for, and none holds the token. A token
+    /// that cannot be audited is not handed out.
+    private func dispatchGitHubRead(_ request: WireRequest, peerUid: UInt32) async -> WireResponse {
+        if let denied = await requireOwner(request, peerUid: peerUid) { return denied }
+        let wanted: GitHubReadRequest
+        do {
+            wanted = try Self.gitHubReadRequest(in: request.params)
+        } catch {
+            return WireResponse(id: request.id, error: WireError(
+                code: WireErrorCode.invalidParams, message: error.description
+            ))
+        }
+        var caller = Self.usernameFromPeerUid(peerUid)
+        if let rbac {
+            for scope in wanted.scopeNames {
+                let decision = await rbac.registry.authorize(
+                    token: Self.agentToken(in: request.params),
+                    verb: request.method, secretName: scope, mode: rbac.mode
+                )
+                switch decision {
+                case .allow(let agent):
+                    if let agent { caller = "agent:\(agent)" }
+                case .deny(let reason, let detail):
+                    await auditGitHubRead(wanted, peerUid: peerUid, note: "\(caller) refused", denied: reason)
+                    return WireResponse(id: request.id, error: WireError(
+                        code: WireErrorCode.denied, message: "Denied: \(detail)"
+                    ))
+                }
+            }
+        }
+        let issued: GitHubReadToken
+        do {
+            issued = try await GitHubReadCredentialUseCase(vault: daemon.bwClient, issuer: githubTokens).issue(wanted)
+        } catch {
+            await auditGitHubRead(wanted, peerUid: peerUid, note: "\(caller) failed", denied: .internalError)
+            return WireResponse(id: request.id, error: WireError(
+                code: WireErrorCode.internalError, message: error.description
+            ))
+        }
+        guard await auditGitHubRead(wanted, peerUid: peerUid, note: "\(caller) until \(issued.expiresAt)", denied: nil) else {
+            return WireResponse(id: request.id, error: WireError(
+                code: WireErrorCode.internalError, message: "the token was not handed out: it could not be audited"
+            ))
+        }
+        return WireResponse(id: request.id, result: .object([
+            "token": .string(issued.token), "expires_at": .string(issued.expiresAt),
+        ]))
+    }
+
+    @discardableResult
+    private func auditGitHubRead(
+        _ wanted: GitHubReadRequest, peerUid: UInt32, note: String, denied: AuditRow.DenyReason?
+    ) async -> Bool {
+        do {
+            for scope in wanted.scopeNames {
+                try await daemon.audit.append(.init(
+                    ts: Date(),
+                    tokenJti: note,
+                    callerUid: Int32(bitPattern: peerUid),
+                    callerTransport: .unix,
+                    secretName: String(scope.prefix(AuditWriter.maxSecretNameLength)),
+                    op: .read,
+                    allow: denied == nil ? .allow : .deny,
+                    reason: denied,
+                    llmTouched: false
+                ))
+            }
+            return true
+        } catch {
+            BrokerWarning.emit("a GitHub token request was not written to the audit log: \(error)")
+            return false
+        }
+    }
+
+    private static func gitHubReadRequest(in params: JSONValue?) throws(GitHubReadRequestError) -> GitHubReadRequest {
+        guard case let .object(object)? = params, case let .string(org)? = object["org"] else {
+            throw .unknownOrg("")
+        }
+        var repositories: [String] = []
+        if case let .array(values)? = object["repositories"] {
+            for value in values {
+                guard case let .string(name) = value else { throw .invalidRepository("(not a string)") }
+                repositories.append(name)
+            }
+        }
+        var all = false
+        if case let .bool(flag)? = object["all_repositories"] { all = flag }
+        return try GitHubReadRequest(org: org, repositories: repositories, allRepositories: all)
     }
 
     // MARK: - RBAC helpers
@@ -632,13 +742,12 @@ public actor BrokerWireDispatcher {
         // Look up the vault entry via the live BWClient rather than the
         // in-memory engine registry, so the production path works without
         // requiring a separate seed step (engine.seed is test-only).
-        let vaultFields: [String: String]
-        do {
-            vaultFields = try await daemon.bwClient.get(name: params.name)
-        } catch {
+        let fetched = await daemon.bwClient.fields(named: params.name)
+        guard case let .success(vaultFields) = fetched else {
+            let failure = fetched.failureDescription
             return WireResponse(id: request.id, error: WireError(
                 code: WireErrorCode.internalError,
-                message: "secret.rotate: vault.get('\(params.name)') threw \(error)"
+                message: "secret.rotate: vault.get('\(params.name)') threw \(failure)"
             ))
         }
         guard !vaultFields.isEmpty else {
@@ -1022,5 +1131,13 @@ public struct RBACPolicy: Sendable {
         self.mode = mode
         self.registry = registry
         self.presenceGate = presenceGate
+    }
+}
+
+private extension Result {
+    /// The failure's text, or an empty string for a success.
+    var failureDescription: String {
+        if case let .failure(error) = self { return "\(error)" }
+        return ""
     }
 }

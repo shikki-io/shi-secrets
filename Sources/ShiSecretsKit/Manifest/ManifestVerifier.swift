@@ -79,7 +79,7 @@ public struct ManifestVerifier: Sendable {
     /// public key, then decodes the manifest JSON. Throws
     /// `.signatureMismatch` on cryptographic failure, `.decodeFailed` on
     /// schema failure.
-    public func verify(manifestBytes: Data, signatureBytes: Data) throws -> Manifest {
+    public func verify(manifestBytes: Data, signatureBytes: Data) throws(VerifyError) -> Manifest {
         guard pinnedPublicKey.isValidSignature(signatureBytes, for: manifestBytes) else {
             throw VerifyError.signatureMismatch
         }
