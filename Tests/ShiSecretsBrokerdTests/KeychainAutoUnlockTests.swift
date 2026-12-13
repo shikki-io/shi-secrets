@@ -46,7 +46,7 @@ struct KeychainAutoUnlockTests {
         let bw = InMemoryBWClient()
         let outcome = await VaultAutoUnlocker(store: InMemoryMasterPasswordStore(), bw: bw).unlockIfLocked()
         #expect(outcome == .noStoredPassword)
-        #expect(outcome.logLine.contains("shi secrets setup master-password"))
+        #expect(outcome.logLine.contains("hanko setup master-password"))
     }
 
     @Test("already unlocked: the store is never read, so no Touch ID prompt")
