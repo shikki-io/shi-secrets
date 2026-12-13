@@ -33,12 +33,12 @@ struct VaultAuthRequiredTests {
     func lockedVault() throws {
         let auth = try #require(VaultAuthRequired.classify(VaultUnlockError.locked))
         #expect(auth.kind == .vaultLocked)
-        #expect(auth.message == "Vault is locked. Run: shi secrets unlock")
+        #expect(auth.message == "Vault is locked. Run: hanko unlock")
         #expect(auth.exitCode == 3)
         let wire = try overTheWire(WireResponse(id: "1", error: auth.wireError()))
         let err = try #require(wire.error)
         #expect(err.code == WireErrorCode.vaultLocked)
-        #expect(err.data == .object(["reason": .string("vault_locked"), "remedy": .string("shi secrets unlock")]))
+        #expect(err.data == .object(["reason": .string("vault_locked"), "remedy": .string("hanko unlock")]))
         #expect(VaultAuthRequired(wireError: err) == auth)
     }
 
@@ -46,9 +46,9 @@ struct VaultAuthRequiredTests {
     func notLoggedIn() throws {
         let auth = try #require(VaultAuthRequired.classify(VaultwardenClientError.notAuthenticated))
         #expect(auth.kind == .notLoggedIn)
-        #expect(auth.remedy == "shi secrets unlock")
+        #expect(auth.remedy == "hanko unlock")
         #expect(auth.message.contains("Not logged in"))
-        #expect(auth.message.hasSuffix("Run: shi secrets unlock"))
+        #expect(auth.message.hasSuffix("Run: hanko unlock"))
         #expect(auth.exitCode == 4)
         let wire = try overTheWire(WireResponse(id: "2", error: auth.wireError()))
         #expect(wire.error?.code == WireErrorCode.notLoggedIn)
@@ -74,8 +74,8 @@ struct VaultAuthRequiredTests {
         let data = Data(VaultAuthRequired.locked.jsonString.utf8)
         let obj = try #require(try JSONSerialization.jsonObject(with: data) as? [String: String])
         #expect(obj["reason"] == "vault_locked")
-        #expect(obj["remedy"] == "shi secrets unlock")
-        #expect(obj["message"] == "Vault is locked. Run: shi secrets unlock")
+        #expect(obj["remedy"] == "hanko unlock")
+        #expect(obj["message"] == "Vault is locked. Run: hanko unlock")
     }
 
     @Test("a real failure is not classified: it stays an internal error")

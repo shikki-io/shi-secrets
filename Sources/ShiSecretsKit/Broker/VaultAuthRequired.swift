@@ -30,7 +30,7 @@ public struct VaultAuthRequired: Swift.Error, Sendable, Equatable, CustomStringC
 
     // MARK: Remedies (single owner of the command strings)
 
-    public static let unlockCommand = "shi secrets unlock"
+    public static let unlockCommand = "hanko unlock"
     public static let credentialsCommand = "shi secrets setup vault-credentials"
     public static let brokerStartCommand = "shi secrets brokerd start"
 

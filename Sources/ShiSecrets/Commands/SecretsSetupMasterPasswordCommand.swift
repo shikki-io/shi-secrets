@@ -59,7 +59,7 @@ public struct SecretsSetupMasterPasswordCommand {
         return 0
     }
 
-    private static func readPasswordFromTTY() -> String? {
+    public static func readPasswordFromTTY() -> String? {
         guard let pointer = getpass("Vault master password: ") else { return nil }
         let value = String(cString: pointer)
         return value.isEmpty ? nil : value

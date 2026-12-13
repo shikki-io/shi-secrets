@@ -57,7 +57,7 @@ struct ShiSecretsBrokerProcessE2E {
         } catch BrokerClientError.vaultAuthRequired(let auth) {
             // A locked / logged-out vault is a named state with a remedy,
             // never an internal -32603.
-            #expect(auth.remedy.hasPrefix("shi secrets"), "remedy must be a shi command, got: \(auth.remedy)")
+            #expect(auth.remedy.hasPrefix("hanko"), "remedy must be a hanko command, got: \(auth.remedy)")
         } catch BrokerClientError.brokerError(_, let msg) {
             #expect(
                 msg.lowercased().contains("notauthenticated") ||
