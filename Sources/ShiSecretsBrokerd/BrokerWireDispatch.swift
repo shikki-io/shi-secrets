@@ -135,6 +135,30 @@ public actor BrokerWireDispatcher {
         }
     }
 
+    /// What a name-only `get` answers once the broker has allowed it: the chosen field's text, or a
+    /// reason that says whether the item is missing or only the field is, by name and never by value.
+    private func nameOnlyAnswer(_ id: String?, name: String, field: String?) async -> WireResponse {
+        let fetched = await daemon.bwClient.fields(named: name)
+        guard case let .success(fields) = fetched else {
+            return WireResponse(id: id, error: WireError(
+                code: WireErrorCode.internalError,
+                message: "the vault could not be read for '\(name)': \(fetched.failureDescription)"
+            ))
+        }
+        switch VaultFieldSelection.select(from: fields, field: field) {
+        case let .value(text):
+            return WireResponse(id: id, result: .string(text))
+        case .notFound:
+            return WireResponse(id: id, error: WireError(
+                code: WireErrorCode.secretNotFound, message: "no secret named '\(name)' in the vault"
+            ))
+        case let .unavailable(reason):
+            return WireResponse(id: id, error: WireError(
+                code: WireErrorCode.secretFieldUnavailable, message: reason.message(for: name)
+            ))
+        }
+    }
+
     private func dispatchSecretGet(_ request: WireRequest, peerUid: UInt32, agent: String? = nil) async -> WireResponse {
         // Bug 1 fix: accept BOTH wire shapes for backward-compatibility.
         //
@@ -151,6 +175,7 @@ public actor BrokerWireDispatcher {
         //   ttl   = 300
         let params: SecretGetParams
         var asksForValue = false
+        var requestedField: String?
         do {
             // Try Shape A first (full canonical params).
             if let canonical = try? decodeParams(SecretGetParams.self, from: request.params) {
@@ -168,9 +193,10 @@ public actor BrokerWireDispatcher {
                 )
             } else {
                 // Try Shape B: { name: String } — translate to canonical form.
-                struct NameOnlyParams: Decodable { let name: String }
+                struct NameOnlyParams: Decodable { let name: String; let field: String? }
                 let nameParams = try decodeParams(NameOnlyParams.self, from: request.params)
                 asksForValue = true
+                requestedField = nameParams.field
                 // HIGH-5 fix (@security panel): derive `sub` from the kernel-
                 // reported peer credentials (uid + getpwuid), NOT from the
                 // attacker-controlled USER environment variable. Mismatched
@@ -218,15 +244,17 @@ public actor BrokerWireDispatcher {
 
         let response = await daemon.handleRequest(brokerRequest, wrapped: wrapped)
 
-        if case let .boundPlaintext(_, plaintext) = response {
-            return WireResponse(id: request.id, result: .string(plaintext))
+        if asksForValue {
+            switch response {
+            case .deny:
+                break
+            default:
+                return await nameOnlyAnswer(request.id, name: params.name ?? params.scope, field: requestedField)
+            }
         }
 
-        if asksForValue, case .ephemeralToken = response {
-            return WireResponse(id: request.id, error: WireError(
-                code: WireErrorCode.secretNotFound,
-                message: "no secret named '\(params.name ?? params.scope)' in the vault, or its value is empty"
-            ))
+        if case let .boundPlaintext(_, plaintext) = response {
+            return WireResponse(id: request.id, result: .string(plaintext))
         }
 
         do {

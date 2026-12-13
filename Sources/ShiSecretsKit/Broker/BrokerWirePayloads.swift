@@ -10,7 +10,12 @@ public enum BrokerWire {
 
     public struct NameParams: Codable, Sendable {
         public let name: String
-        public init(name: String) { self.name = name }
+        /// A part of the item to answer; nil means the item's default field.
+        public let field: String?
+        public init(name: String, field: String? = nil) {
+            self.name = name
+            self.field = field
+        }
     }
 
     public struct SetSecretParams: Codable, Sendable {

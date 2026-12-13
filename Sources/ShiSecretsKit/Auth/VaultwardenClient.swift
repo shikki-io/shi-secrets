@@ -95,6 +95,11 @@ private struct CipherResponse: Decodable {
     struct LoginData: Decodable {
         let password: String?
         let username: String?
+        let totp: String?
+        let uris: [UriEntry]?
+    }
+    struct UriEntry: Decodable {
+        let uri: String?
     }
     struct FieldEntry: Decodable {
         let name: String?
@@ -103,6 +108,7 @@ private struct CipherResponse: Decodable {
     let id: String
     let name: String
     let notes: String?
+    let type: Int?
     let login: LoginData?
     let fields: [FieldEntry]?
 }
@@ -609,10 +615,19 @@ public actor VaultwardenClient {
         // Build a flat field map: SecureNote notes + login fields + custom fields.
         // Plaintext stays inside this actor; never serialised.
         var result: [String: String] = [:]
-        if let notes = cipher.notes { result["value"] = try await decryptField(notes) }
+        let kind = cipher.type.flatMap(VaultFieldSelection.ItemKind.init(cipherType:))
+        if let kind { result[VaultFieldSelection.typeKey] = kind.rawValue }
+        if let notes = cipher.notes {
+            let key = (kind == .login ? VaultFieldSelection.Field.notes : VaultFieldSelection.Field.value).rawValue
+            result[key] = try await decryptField(notes)
+        }
         if let login = cipher.login {
-            if let u = login.username { result["username"] = try await decryptField(u) }
-            if let p = login.password { result["password"] = try await decryptField(p) }
+            if let u = login.username { result[VaultFieldSelection.Field.username.rawValue] = try await decryptField(u) }
+            if let p = login.password { result[VaultFieldSelection.Field.password.rawValue] = try await decryptField(p) }
+            if let t = login.totp { result[VaultFieldSelection.Field.totp.rawValue] = try await decryptField(t) }
+            if let first = login.uris?.compactMap(\.uri).first {
+                result[VaultFieldSelection.Field.uri.rawValue] = try await decryptField(first)
+            }
         }
         for field in cipher.fields ?? [] {
             if let name = field.name, let value = field.value {

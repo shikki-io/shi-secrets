@@ -16,7 +16,9 @@ import ShiSecretsKit
 /// All methods are async — production impl performs blocking socket IO
 /// on a private actor; test impls return canned data immediately.
 public protocol BrokerClient: Sendable {
-    func get(name: String) async throws(BrokerClientError) -> String
+    /// `field` names a part of the item (`username`, `password`, `totp`, `uri`, `notes`, or a custom field);
+    /// nil answers the item's default field.
+    func get(name: String, field: String?) async throws(BrokerClientError) -> String
     func list(filter: String?) async throws(BrokerClientError) -> [VaultEntryRef]
     func set(name: String, value: String) async throws(BrokerClientError)
     /// Remove a vault entry by name. Idempotent (no error if name does not exist).
@@ -55,6 +57,12 @@ public protocol BrokerClient: Sendable {
     /// List plaintext vault entries and return their count.
     /// Does not re-encrypt values — flags them for operator rotation.
     func vaultReencrypt() async throws(BrokerClientError) -> VaultReencryptResult
+}
+
+extension BrokerClient {
+    public func get(name: String) async throws(BrokerClientError) -> String {
+        try await get(name: name, field: nil)
+    }
 }
 
 /// Result from vault.status. True means locked; data operations will fail.
