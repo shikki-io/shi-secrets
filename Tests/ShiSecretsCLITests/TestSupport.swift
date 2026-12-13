@@ -35,6 +35,7 @@ actor RecordingBrokerClient: BrokerClient {
     var revokeCalls: [RevokeCall] = []
     var revokeAllBotsCalls: [RevokeAllBotsCall] = []
     var setCalls: [(name: String, value: String)] = []
+    var setFailure: BrokerClientError?
 
     func seedPlaintext(_ name: String, _ value: String) { plaintexts[name] = value }
     func seedListings(_ entries: [VaultEntryRef]) { listings = entries }
@@ -56,7 +57,10 @@ actor RecordingBrokerClient: BrokerClient {
     }
     private func snapshotListings() -> [VaultEntryRef] { listings }
 
+    func failSets(with error: BrokerClientError) { setFailure = error }
+
     nonisolated func set(name: String, value: String) async throws(BrokerClientError) {
+        if let failure = await setFailure { throw failure }
         await logSet(name: name, value: value)
     }
     private func logSet(name: String, value: String) {
