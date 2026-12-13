@@ -33,6 +33,7 @@ struct BrokerWireDispatchBoundPlaintextTests {
     private func makeDispatcher(
         scopeAllowlist: [String] = ["test-key", "ovh/OVH_APP_KEY"],
         vaultEntry: (name: String, value: String) = ("test-key", "hello-world"),
+        vaultFields: [String: String]? = nil,
         toolManifest: [ManifestVerifier.ToolEntry] = []
     ) async throws -> (BrokerWireDispatcher, UnixSocketServer, MCPBridge, InMemoryBWClient) {
         let kernel = ShikkiKernel()
@@ -53,7 +54,7 @@ struct BrokerWireDispatchBoundPlaintextTests {
         let socket = UnixSocketServer(config: config)
         let bwClient = InMemoryBWClient()
         await bwClient.activate()
-        await bwClient.seedFakeEntry(name: vaultEntry.name, fields: ["value": vaultEntry.value])
+        await bwClient.seedFakeEntry(name: vaultEntry.name, fields: vaultFields ?? ["value": vaultEntry.value])
         let minter = TokenMinter(
             registry: registry,
             signingKey: Curve25519.Signing.PrivateKey(),
@@ -120,6 +121,97 @@ struct BrokerWireDispatchBoundPlaintextTests {
 
         #expect(response.result == nil, "a missing value must not come back as a result the client cannot read")
         #expect(response.error?.code == WireErrorCode.secretNotFound)
+    }
+
+    // MARK: - Items that are not a single value
+
+    /// A login the way the vault flattens it: its kind, then username, password and a note.
+    private static let loginItem: [String: String] = [
+        VaultFieldSelection.typeKey: "login",
+        "username": "someone@example.test",
+        "password": "login-pw-fixture",
+        "notes": "a note, not the secret",
+    ]
+
+    private func ask(_ dispatcher: BrokerWireDispatcher, name: String, field: String? = nil) async -> WireResponse {
+        var params: [String: JSONValue] = ["name": .string(name)]
+        if let field { params["field"] = .string(field) }
+        return await dispatcher.dispatch(
+            WireRequest(method: "secret.get", params: .object(params), id: "item"), peerUid: UInt32(geteuid())
+        )
+    }
+
+    @Test("a login item answers its password by default, under a name that has dots")
+    func loginDefaultsToPassword() async throws {
+        let (dispatcher, socket, _, _) = try await makeDispatcher(
+            scopeAllowlist: ["idmsa.apple.com"], vaultEntry: ("idmsa.apple.com", ""), vaultFields: Self.loginItem
+        )
+        defer { Task { await socket.shutdown() } }
+
+        let response = await ask(dispatcher, name: "idmsa.apple.com")
+
+        #expect(response.error == nil)
+        #expect(response.result == .string("login-pw-fixture"))
+    }
+
+    @Test("--field picks the username, the notes, or a custom field of a login")
+    func loginFieldChoice() async throws {
+        var item = Self.loginItem
+        item["recovery"] = "custom-field-fixture"
+        let (dispatcher, socket, _, _) = try await makeDispatcher(
+            scopeAllowlist: ["login"], vaultEntry: ("login", ""), vaultFields: item
+        )
+        defer { Task { await socket.shutdown() } }
+
+        #expect(await ask(dispatcher, name: "login", field: "username").result == .string("someone@example.test"))
+        #expect(await ask(dispatcher, name: "login", field: "notes").result == .string("a note, not the secret"))
+        #expect(await ask(dispatcher, name: "login", field: "recovery").result == .string("custom-field-fixture"))
+        #expect(await ask(dispatcher, name: "login", field: "Username").result == .string("someone@example.test"))
+    }
+
+    @Test("a secure note answers its text")
+    func noteDefaultsToValue() async throws {
+        let note = [VaultFieldSelection.typeKey: "secure note", "value": "note-text-fixture"]
+        let (dispatcher, socket, _, _) = try await makeDispatcher(
+            scopeAllowlist: ["a-note"], vaultEntry: ("a-note", ""), vaultFields: note
+        )
+        defer { Task { await socket.shutdown() } }
+
+        #expect(await ask(dispatcher, name: "a-note").result == .string("note-text-fixture"))
+    }
+
+    @Test("an item whose field is empty says so with its kind and field names, never a value")
+    func emptyFieldIsNamed() async throws {
+        var item = Self.loginItem
+        item["password"] = ""
+        let (dispatcher, socket, _, _) = try await makeDispatcher(
+            scopeAllowlist: ["login"], vaultEntry: ("login", ""), vaultFields: item
+        )
+        defer { Task { await socket.shutdown() } }
+
+        let response = await ask(dispatcher, name: "login")
+
+        #expect(response.result == nil)
+        #expect(response.error?.code == WireErrorCode.secretFieldUnavailable)
+        let message = try #require(response.error?.message)
+        #expect(message.contains("login item"))
+        #expect(message.contains("'password' is empty"))
+        #expect(message.contains("username"))
+        #expect(!message.contains("someone@example.test"))
+        #expect(!message.contains("a note, not the secret"))
+    }
+
+    @Test("a field the item does not have is told apart from an empty one")
+    func absentFieldIsNamed() async throws {
+        let (dispatcher, socket, _, _) = try await makeDispatcher(
+            scopeAllowlist: ["login"], vaultEntry: ("login", ""), vaultFields: Self.loginItem
+        )
+        defer { Task { await socket.shutdown() } }
+
+        let response = await ask(dispatcher, name: "login", field: "totp")
+
+        #expect(response.error?.code == WireErrorCode.secretFieldUnavailable)
+        #expect(response.error?.message.contains("'totp' does not exist") == true)
     }
 
     // MARK: - T06

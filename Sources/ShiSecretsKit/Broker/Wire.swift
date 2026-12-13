@@ -42,6 +42,8 @@ public enum WireErrorCode {
     /// A name-only `secret.get` for a name the vault does not hold, or holds empty. The daemon
     /// would otherwise answer a token object, which a caller that asked for a string cannot read.
     public static let secretNotFound  = -32006
+    /// The item exists but the asked field (or its default field) is absent or empty.
+    public static let secretFieldUnavailable = -32007
 }
 
 /// Untyped JSON tree for `params` and `result` payloads where the wire

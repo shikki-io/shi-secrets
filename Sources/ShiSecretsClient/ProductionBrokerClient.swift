@@ -83,8 +83,8 @@ public actor ProductionBrokerClient: BrokerClient {
 
     // MARK: - secret.*
 
-    public func get(name: String) async throws(BrokerClientError) -> String {
-        let result = try await call(method: "secret.get", params: BrokerWire.NameParams(name: name))
+    public func get(name: String, field: String?) async throws(BrokerClientError) -> String {
+        let result = try await call(method: "secret.get", params: BrokerWire.NameParams(name: name, field: field))
         guard case let .string(value) = result else {
             throw BrokerClientError.wireDecodeFailed("secret.get expected a value, got a token object: the daemon is older than this client")
         }

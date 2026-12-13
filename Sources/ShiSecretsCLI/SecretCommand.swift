@@ -96,17 +96,21 @@ public struct SecretCommand: Sendable {
         switch subcommand {
         case .get, .fetch:
             // `.fetch` is a transparent alias for `.get` — identical behaviour.
-            guard let name = args.first(where: { $0 != SecretGetFlag.checkExists.rawValue }) else {
-                throw SecretCommandError.missingArgument(name: "name")
+            let get: SecretGetArguments
+            do {
+                get = try SecretGetArguments.parse(args)
+            } catch {
+                throw SecretCommandError.missingArgument(name: error == .missingFieldValue ? "field" : "name")
             }
-            if args.contains(SecretGetFlag.checkExists.rawValue) {
+            let name = get.name
+            if get.checkExists {
                 let entries = try await client.list(filter: name)
                 guard entries.contains(where: { $0.name == name }) else {
                     throw SecretCommandError.absent(name: name)
                 }
                 break
             }
-            let plaintext = try await client.get(name: name)
+            let plaintext = try await client.get(name: name, field: get.field)
             out.outln(plaintext)
             if let ctx = await footerContextProvider(name) {
                 out.errln(InlineFooter.render(ctx))

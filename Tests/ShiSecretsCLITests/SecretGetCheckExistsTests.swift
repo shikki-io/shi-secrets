@@ -37,4 +37,14 @@ struct SecretGetCheckExistsTests {
         }
         #expect(await client.getCalls.isEmpty)
     }
+
+    @Test("--field reaches the broker with the name")
+    func fieldIsForwarded() async throws {
+        let client = RecordingBrokerClient()
+        let cmd = SecretCommand(client: client) { _ in nil }
+
+        _ = try await cmd.run(subcommand: .get, args: ["idmsa.apple.com", "--field", "username"])
+
+        #expect(await client.getCalls == [.init(name: "idmsa.apple.com", field: "username")])
+    }
 }

@@ -9,6 +9,7 @@ actor RecordingBrokerClient: BrokerClient {
 
     struct GetCall: Sendable, Equatable {
         let name: String
+        var field: String?
     }
     struct RotateCall: Sendable, Equatable {
         let name: String
@@ -44,11 +45,11 @@ actor RecordingBrokerClient: BrokerClient {
     func setNextRotationResult(_ r: RotationResult) { nextRotationResult = r }
     func setRevokeAllBotsResponse(_ r: RevokeAllBotsResult) { revokeAllBotsResponse = r }
 
-    nonisolated func get(name: String) async throws(BrokerClientError) -> String {
-        await logGet(name)
+    nonisolated func get(name: String, field: String?) async throws(BrokerClientError) -> String {
+        await logGet(name, field: field)
         return await readPlaintext(name)
     }
-    private func logGet(_ name: String) { getCalls.append(GetCall(name: name)) }
+    private func logGet(_ name: String, field: String?) { getCalls.append(GetCall(name: name, field: field)) }
     private func readPlaintext(_ name: String) -> String { plaintexts[name] ?? "" }
 
     nonisolated func list(filter: String?) async throws(BrokerClientError) -> [VaultEntryRef] {
