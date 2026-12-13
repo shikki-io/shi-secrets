@@ -1,5 +1,5 @@
 {
-  "originHash" : "2ac0c6713e5b086dcd81b93d3fb9ecf0abe2fe198883c9f92fb4f1479c9bbb31",
+  "originHash" : "59ea406e0796d32f9dc480e32fe4de8b8a8251129381305fe2f412fe73e23397",
   "pins" : [
     {
       "identity" : "async-http-client",
@@ -44,6 +44,15 @@
       "state" : {
         "revision" : "3498e60218e6003894ff95192d756e238c01f44e",
         "version" : "4.7.1"
+      }
+    },
+    {
+      "identity" : "netkit",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/obyw-one/NetKit.git",
+      "state" : {
+        "revision" : "58ac1c55379ea157eca42433755d4a502b34a809",
+        "version" : "3.3.0"
       }
     },
     {
@@ -276,8 +285,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/obyw-one/SwiftMCP.git",
       "state" : {
-        "revision" : "23185eb53d3dedec3770d1b8c492e71282231762",
-        "version" : "0.4.1"
+        "revision" : "f88dc89cb0fb39775a766d2390a790ae04372f99",
+        "version" : "0.7.0"
       }
     },
     {
