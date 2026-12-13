@@ -39,6 +39,9 @@ public enum WireErrorCode {
     // command. See `VaultAuthRequired`. -32603 stays for real internal errors.
     public static let notLoggedIn     = -32004
     public static let vaultLocked     = -32005
+    /// A name-only `secret.get` for a name the vault does not hold, or holds empty. The daemon
+    /// would otherwise answer a token object, which a caller that asked for a string cannot read.
+    public static let secretNotFound  = -32006
 }
 
 /// Untyped JSON tree for `params` and `result` payloads where the wire
@@ -166,8 +169,7 @@ public struct WireError: Codable, Sendable, Equatable {
 /// Encodes a single wire frame: JSON-encode then append `\n`.
 /// Throws if the encoded payload exceeds `WireMaxFrameSize`.
 public func encodeWireFrame<T: Encodable>(_ value: T) throws -> Data {
-    let encoder = JSONEncoder()
-    encoder.outputFormatting = [.withoutEscapingSlashes]
+    let encoder = JSONEncoder.secretsWire
     var data = try encoder.encode(value)
     if data.count >= WireMaxFrameSize {
         throw WireFramingError.frameTooLarge(size: data.count, max: WireMaxFrameSize)
@@ -195,7 +197,7 @@ public func extractNextFrame(from buffer: Data) -> (frame: Data, remainder: Data
 
 /// Decode an extracted frame as a WireRequest. Validates `jsonrpc == "2.0"`.
 public func decodeWireRequest(_ frame: Data) throws -> WireRequest {
-    let req = try JSONDecoder().decode(WireRequest.self, from: frame)
+    let req = try JSONDecoder.secrets.decode(WireRequest.self, from: frame)
     guard req.jsonrpc == "2.0" else {
         throw DecodingError.dataCorrupted(
             DecodingError.Context(

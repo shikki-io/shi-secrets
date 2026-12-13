@@ -133,6 +133,15 @@ public enum BitwardenCrypto {
         return SymmetricKey(data: derived)
     }
 
+    /// What a password login sends instead of the password: one PBKDF2 round
+    /// over the master key, salted with the password.
+    public static func loginHash(masterKey: SymmetricKey, masterPassword: String) throws -> String {
+        try pbkdf2SHA256(
+            password: masterKey.withUnsafeBytes { Array($0) },
+            salt: Data(masterPassword.utf8), iterations: 1, keyLength: 32
+        ).base64EncodedString()
+    }
+
     /// HKDF-Expand the 32-byte master key into the pair that unwraps `Key`.
     ///
     /// Expand ONLY — no extract step. The master key is already the PRK; adding
@@ -215,13 +224,19 @@ public enum BitwardenCrypto {
     static func pbkdf2SHA256(
         password: String, salt: Data, iterations: Int, keyLength: Int
     ) throws -> Data {
+        try pbkdf2SHA256(password: Array(password.utf8), salt: salt, iterations: iterations, keyLength: keyLength)
+    }
+
+    static func pbkdf2SHA256(
+        password: [UInt8], salt: Data, iterations: Int, keyLength: Int
+    ) throws -> Data {
         var out = Data(count: keyLength)
-        let pw = Array(password.utf8)
+        let pw = password
         let status: Int32 = out.withUnsafeMutableBytes { outBuf in
             salt.withUnsafeBytes { saltBuf in
                 CCKeyDerivationPBKDF(
                     CCPBKDFAlgorithm(kCCPBKDF2),
-                    pw, pw.count,
+                    pw.map(CChar.init(bitPattern:)), pw.count,
                     saltBuf.bindMemory(to: UInt8.self).baseAddress, salt.count,
                     CCPseudoRandomAlgorithm(kCCPRFHmacAlgSHA256),
                     UInt32(iterations),

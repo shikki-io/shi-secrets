@@ -1,3 +1,4 @@
+import CoreKit
 import Crypto
 import Foundation
 @testable import ShiSecretsBrokerd
@@ -8,13 +9,6 @@ import Darwin
 #elseif canImport(Glibc)
 import Glibc
 #endif
-
-// E2ESupport — in-process full-stack assembler for Wave 5 E2E tests.
-//
-// W1 update (shi-secrets W1 — 2026-05-21):
-//   E2EFakeHandle / E2EFakeLauncher REMOVED — bw CLI subprocess gone.
-//   E2EStubBootstrap updated to async unseal() returning VaultwardenClient.
-//   InMemoryBWClient wired via activate() instead of start(session:).
 
 /// Review finding U13 — stub bootstrap for full-stack E2E tests.
 struct E2EStubBootstrap: BootstrapProvider {
@@ -44,7 +38,8 @@ struct E2EStack: Sendable {
 enum E2ESupport {
 
     static func socketPath() -> String {
-        "/tmp/sh-e-\(UUID().uuidString.prefix(8)).s"
+        URL(filePath: PathVocabulary.filesystemRoot)
+            .appending(components: "tmp", "sh-e-\(UUID().uuidString.prefix(8)).s").path
     }
 
     /// Default manifest entry for MCP-transport tests.
@@ -80,7 +75,6 @@ enum E2ESupport {
                 expectedUid: UInt32(geteuid())
             )
         )
-        // W1: InMemoryBWClient uses activate() — no subprocess, no BW_SESSION.
         let bwClient = InMemoryBWClient()
         await bwClient.activate()
         let minter = TokenMinter(
@@ -126,5 +120,64 @@ enum E2ESupport {
             sub: sub, scope: scope, op: op, ttl: ttl, toolName: toolName
         )
         return await stack.daemon.handleRequest(request, wrapped: wrapped)
+    }
+}
+
+// MARK: - BrokerProcessGate
+
+/// Serialises broker-process launches across E2E suites.
+///
+/// Swift Testing runs @Suite types in parallel by default.  When four suites
+/// each spawn a brokerd process at the same time the Mac runs out of CPU
+/// budget during socket creation, causing 15 s socket-wait timeouts to expire.
+/// Acquiring the gate before `Process.run()` and releasing it once the socket
+/// file appears limits concurrent startups to one at a time while letting the
+/// test bodies (which are I/O-bound) overlap freely.
+actor BrokerProcessGate {
+    static let shared = BrokerProcessGate()
+    private var inUse = false
+    private var queue: [CheckedContinuation<Void, Never>] = []
+
+    func acquire() async {
+        guard inUse else { inUse = true; return }
+        await withCheckedContinuation { queue.append($0) }
+    }
+
+    func release() {
+        if queue.isEmpty { inUse = false; return }
+        queue.removeFirst().resume()
+    }
+}
+
+// MARK: - Shared socket-wait helper
+
+enum E2EBrokerError: Error, CustomStringConvertible {
+    case socketTimeout(String)
+    var description: String {
+        switch self {
+        case .socketTimeout(let p): return "broker socket did not appear at \(p)"
+        }
+    }
+}
+
+extension E2ESupport {
+    /// Wait for a broker process socket file to appear, serialising the
+    /// startup phase via `BrokerProcessGate.shared`.
+    ///
+    /// Call this after `Process.run()` with `timeout: 15` (default).  The gate
+    /// is held only until the socket file exists, so the test body runs without
+    /// holding the gate and other suites can start their broker concurrently.
+    static func waitForBrokerSocket(
+        _ path: String,
+        timeout: TimeInterval = 15
+    ) async throws {
+        await BrokerProcessGate.shared.acquire()
+        defer { Task { await BrokerProcessGate.shared.release() } }
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if FileManager.default.fileExists(atPath: path) { return }
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        throw E2EBrokerError.socketTimeout(path)
     }
 }

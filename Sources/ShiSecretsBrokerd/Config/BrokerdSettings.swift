@@ -1,30 +1,5 @@
 import Foundation
-
-// BrokerdSettings — TOML config loader for the broker daemon.
-//
-// W4.1 of spec e8c4a921-7d3b-4f5e-9a2c-1d6b8f4e3a91
-//
-// Loads from ~/.shikki/settings/secrets-brokerd.toml using the same
-// hand-parsing pattern as Bootstrap.readVaultURLFromTOML (no SPM deps).
-//
-// Config file shape:
-//
-//   vault_url = "https://vw.example.com"
-//
-//   [scope]
-//   # Glob patterns allowed for secret.get requests.
-//   # Empty list (the default) DENIES all reads.
-//   # "**" matches anything (DEV ONLY — never use in production).
-//   allowlist = ["**"]
-//
-// Config-chain for scopeAllowlist (highest priority first):
-//   1. Explicit TOML file path (test injection via loadOrDefault(from:))
-//   2. Default path ~/.shikki/settings/secrets-brokerd.toml
-//   3. Fallback: ["**"] (dev-friendly, logged as WARN)
-//
-// Note: vaultURL is also extracted here for future migration of
-// Bootstrap.readVaultURLFromTOML into this consolidated type.
-// For now, Bootstrap continues to use its own reader for compatibility.
+import ShiSecretsKit
 
 public struct BrokerdSettings: Sendable, Equatable {
 
@@ -40,9 +15,13 @@ public struct BrokerdSettings: Sendable, Equatable {
 
     // MARK: - Init
 
-    public init(scopeAllowlist: [String], vaultURL: URL?) {
+    /// `[rbac] mode`: `owner-ambient` (default) or `enforce`.
+    public let rbacMode: RBACMode
+
+    public init(scopeAllowlist: [String], vaultURL: URL?, rbacMode: RBACMode = .ownerAmbient) {
         self.scopeAllowlist = scopeAllowlist
         self.vaultURL = vaultURL
+        self.rbacMode = rbacMode
     }
 
     // MARK: - Convenience
@@ -95,10 +74,8 @@ public struct BrokerdSettings: Sendable, Equatable {
     }
 
     /// Load from the canonical default path `~/.shikki/settings/secrets-brokerd.toml`.
-    public static func loadOrDefault(homeDirectory: String = NSHomeDirectory()) -> BrokerdSettings {
-        let path = (homeDirectory as NSString)
-            .appendingPathComponent(".shikki/settings/secrets-brokerd.toml")
-        return loadOrDefault(from: URL(fileURLWithPath: path))
+    public static func loadOrDefault(homeDirectory: String = BrokerHome.path()) -> BrokerdSettings {
+        loadOrDefault(from: SecretsPaths.settings(home: homeDirectory))
     }
 
     /// Write a dev-seed config file at `path` if and only if the file does
@@ -144,6 +121,7 @@ public struct BrokerdSettings: Sendable, Equatable {
         var currentSection: String? = nil
         var scopeAllowlist: [String] = []
         var vaultURL: URL? = nil
+        var rbacMode: RBACMode = .ownerAmbient
 
         let lines = text.components(separatedBy: "\n")
         for rawLine in lines {
@@ -170,6 +148,13 @@ public struct BrokerdSettings: Sendable, Equatable {
 
             if currentSection == "scope" && key == "allowlist" {
                 scopeAllowlist = try parseStringArray(rawValue)
+            } else if currentSection == "rbac" && key == "mode" {
+                guard let mode = RBACMode(rawValue: stripQuotes(rawValue)) else {
+                    throw BrokerdSettingsError.malformedTOML(
+                        reason: "[rbac] mode must be \"owner-ambient\" or \"enforce\", got: \(rawValue)"
+                    )
+                }
+                rbacMode = mode
             } else if currentSection == nil && key == "vault_url" {
                 let stripped = stripQuotes(rawValue)
                 if !stripped.isEmpty, let url = URL(string: stripped) {
@@ -178,7 +163,7 @@ public struct BrokerdSettings: Sendable, Equatable {
             }
         }
 
-        return BrokerdSettings(scopeAllowlist: scopeAllowlist, vaultURL: vaultURL)
+        return BrokerdSettings(scopeAllowlist: scopeAllowlist, vaultURL: vaultURL, rbacMode: rbacMode)
     }
 
     /// Parse a single-line TOML string array: `["foo", "bar", "baz"]`.

@@ -1,28 +1,6 @@
 import Foundation
 import Security
 
-// KeychainVaultCredentials — macOS Keychain wrapper that stores and loads
-// VaultwardenCredentials using Security.framework.
-//
-// Accessibility: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-// Access control: kSecAccessControlBiometryCurrentSet (set on write; LAContext
-//   prompt required on read for high-stakes ops — see ProofOfPresence for W2).
-//
-// W1 ships the concrete macOS implementation. A SecureCredentialStore
-// protocol + Linux/Windows variants are Wave 4/5/6 deliverables per spec.
-// DO NOT abstract prematurely.
-//
-// Service identifier: "io.shikki.vault" (W3.1 — canonical product domain)
-// Legacy service:     "eu.fj-studios.shikki.vault" (preserved for migration only)
-// Account:            "vault-credentials"
-//
-// W3.1 migration: migrateLegacyIfPresent() auto-upgrades items seeded under
-// the old eu.fj-studios org-namespace to the canonical io.shikki product domain.
-// Bootstrap.unseal() calls it once per process before the load() attempt.
-// The migration is idempotent — safe to call repeatedly.
-//
-// BR-SM-01, BR-SM-02, BR-SM-03
-
 /// Keychain wrapper for VaultwardenCredentials.
 ///
 /// The credentials JSON blob is written once by `shi secrets setup` (W2)
@@ -114,7 +92,7 @@ public struct KeychainVaultCredentials: Sendable {
         _ credentials: VaultwardenCredentials,
         overwrite: Bool = true
     ) throws {
-        let data = try JSONEncoder().encode(credentials)
+        let data = try JSONEncoder.secrets.encode(credentials)
         let baseQuery = baseStoreQuery(data: data, accessControl: nil)
 
         // Attempt preferred path: biometry access control.
@@ -207,7 +185,7 @@ public struct KeychainVaultCredentials: Sendable {
                 throw KeychainError.dataMalformed
             }
             do {
-                return try JSONDecoder().decode(VaultwardenCredentials.self, from: data)
+                return try JSONDecoder.secrets.decode(VaultwardenCredentials.self, from: data)
             } catch {
                 throw KeychainError.dataMalformed
             }
@@ -285,7 +263,7 @@ public struct KeychainVaultCredentials: Sendable {
         }
         let credentials: VaultwardenCredentials
         do {
-            credentials = try JSONDecoder().decode(VaultwardenCredentials.self, from: data)
+            credentials = try JSONDecoder.secrets.decode(VaultwardenCredentials.self, from: data)
         } catch {
             // Malformed JSON in legacy item — delete and report.
             let deleteQuery: [CFString: Any] = [

@@ -1,3 +1,4 @@
+import Crypto
 import Foundation
 
 // VaultwardenClient — Swift-native actor wrapping URLSession calls to the
@@ -101,7 +102,7 @@ private struct CipherResponse: Decodable {
     }
     let id: String
     let name: String
-    let notes: String?   // W3: SecureNote stores value here
+    let notes: String?
     let login: LoginData?
     let fields: [FieldEntry]?
 }
@@ -150,6 +151,50 @@ public actor VaultwardenClient {
     /// holds the VAULT KEY, which decrypts the data. Treating those as one
     /// thing is exactly the confusion that produced a plaintext vault.
     private let vaultKey = VaultSessionKey()
+
+    /// Vault-key custody for persistence.
+    /// Nil in production until wireCustody(_:) is called.
+    /// master password is never stored through this path.
+    private var custody: (any VaultKeyCustody)?
+
+    // MARK: - Lock reason / custody backend (spec 7c2e9a14 W4, BR-07, BR-08)
+
+    /// Human-readable reason why the vault is locked. Nil when unlocked.
+    /// Set by the lock/restore path; cleared on successful unlock.
+    private var _lockReason: String?
+
+    /// The active custody backend description. Nil when locked.
+    public var custodyBackend: String? {
+        get async {
+            guard await vaultKey.isUnlocked else { return nil }
+            return custody?.custodyDescription
+        }
+    }
+
+    /// The current lock reason. Nil when unlocked or reason unknown.
+    public var lockReason: String? { _lockReason }
+
+    /// Record (or clear) the reason the vault is locked.
+    /// Cleared to nil when unlock() succeeds.
+    public func setLockReason(_ reason: String?) {
+        _lockReason = reason
+    }
+
+    /// Inject a custody backend. Called by DryRunBootstrap and
+    /// production Bootstrap. Safe to call before or after unlock.
+    public func wireCustody(_ custody: any VaultKeyCustody) {
+        self.custody = custody
+    }
+
+    /// Try to restore the vault key from the custody backend.
+    /// Returns silently if no key is stored. Throws on I/O or malformed data.
+    /// Called during broker startup so a rebooted machine can skip the
+    /// master-password prompt.
+    public func restoreFromCustody() async throws {
+        guard let c = custody else { return }
+        guard let keys = try await c.load() else { return }
+        await vaultKey.unlock(with: keys)
+    }
 
     /// Everything the server told us at token time, kept so `unlock` does not
     /// have to make a second round trip.
@@ -246,16 +291,11 @@ public actor VaultwardenClient {
         // Ephemeral: no persistent cookies, no disk caching.
         config.urlCache = nil
         config.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
-        // W1.5 N3: enforce TLS 1.3 minimum — disallow TLS 1.2 fallback.
-        // macOS 10.15+ / iOS 13+ support TLS 1.3 natively via Security.framework.
         config.tlsMinimumSupportedProtocolVersion = .TLSv13
         // Inject mock protocol classes for testing; nil in production.
         if let classes = urlProtocolClasses {
             config.protocolClasses = classes
         }
-        // W1.5 N2: load TLS pin from config chain if not injected explicitly.
-        // Callers may pass an explicit pin for test injection; production uses
-        // TLSPinValidator.loadPinnedSHA256() which reads env → vault.toml.
         let resolvedPin = pinnedSHA256 ?? TLSPinValidator.loadPinnedSHA256()
         let validator = TLSPinValidator(pinnedSHA256: resolvedPin)
         self.session = URLSession(
@@ -305,7 +345,7 @@ public actor VaultwardenClient {
     /// expiresAt without seeding SessionCache. Used by Bootstrap/VaultwardenTokenCache
     /// so the cache can be written BEFORE the in-process SessionCache is seeded.
     public func performTokenExchange() async throws -> CachedToken {
-        let tokenURL = baseURL.appendingPathComponent("identity/connect/token")
+        let tokenURL = baseURL.appending(components: "identity", "connect", "token")
         var request = URLRequest(url: tokenURL)
         request.httpMethod = "POST"
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
@@ -332,7 +372,7 @@ public actor VaultwardenClient {
 
         let tokenResponse: TokenResponse
         do {
-            tokenResponse = try JSONDecoder().decode(TokenResponse.self, from: data)
+            tokenResponse = try JSONDecoder.secrets.decode(TokenResponse.self, from: data)
         } catch {
             throw VaultwardenClientError.tokenResponseMalformed
         }
@@ -351,7 +391,7 @@ public actor VaultwardenClient {
     /// Force a token refresh. Called by the SessionCache auto-refresh task
     /// and by connect() when no cached token exists.
     public func refreshToken() async throws {
-        let tokenURL = baseURL.appendingPathComponent("identity/connect/token")
+        let tokenURL = baseURL.appending(components: "identity", "connect", "token")
         var request = URLRequest(url: tokenURL)
         request.httpMethod = "POST"
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
@@ -381,7 +421,7 @@ public actor VaultwardenClient {
 
         let tokenResponse: TokenResponse
         do {
-            tokenResponse = try JSONDecoder().decode(TokenResponse.self, from: data)
+            tokenResponse = try JSONDecoder.secrets.decode(TokenResponse.self, from: data)
         } catch {
             throw VaultwardenClientError.tokenResponseMalformed
         }
@@ -501,6 +541,12 @@ public actor VaultwardenClient {
             parameters: parameters, protectedKey: protectedKey
         )
         await vaultKey.unlock(with: keys)
+        do {
+            try await custody?.store(keys)
+        } catch {
+            BrokerWarning.emit("unlocked in memory only, the custody store refused the key: \(error)")
+        }
+        _lockReason = nil
     }
 
     /// Install a key derived elsewhere — used by the broker, which unlocks
@@ -510,8 +556,23 @@ public actor VaultwardenClient {
         await vaultKey.unlock(with: keys)
     }
 
-    /// Drop the vault key. The access token survives; the data does not open.
+    /// Drop the vault key from memory AND from the custody store.
+    /// Called by `vault.lock` wire verb and `shi secrets lock`.
+    /// The access token survives; the data does not open.
     public func lockVault() async {
+        await vaultKey.lock()
+        do {
+            try await custody?.clear()
+        } catch {
+            BrokerWarning.emit("the vault key was dropped from memory but NOT from the custody store: \(error)")
+        }
+    }
+
+    /// Drop the vault key from memory ONLY — custody store is preserved.
+    /// Called by the device-lock path so that unlock can restore the key
+    /// from the custody file without a master-password prompt.
+    /// The access token survives; the data does not open.
+    public func lockVaultMemoryOnly() async {
         await vaultKey.lock()
     }
 
@@ -525,7 +586,7 @@ public actor VaultwardenClient {
     public func fetchSecret(id: String) async throws -> [String: String] {
         let token = try await validToken()
 
-        let cipherURL = baseURL.appendingPathComponent("api/ciphers/\(id)")
+        let cipherURL = baseURL.appending(components: "api", "ciphers", id)
         var request = URLRequest(url: cipherURL)
         request.httpMethod = "GET"
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
@@ -540,7 +601,7 @@ public actor VaultwardenClient {
 
         let cipher: CipherResponse
         do {
-            cipher = try JSONDecoder().decode(CipherResponse.self, from: data)
+            cipher = try JSONDecoder.secrets.decode(CipherResponse.self, from: data)
         } catch {
             throw VaultwardenClientError.cipherResponseMalformed
         }
@@ -548,7 +609,6 @@ public actor VaultwardenClient {
         // Build a flat field map: SecureNote notes + login fields + custom fields.
         // Plaintext stays inside this actor; never serialised.
         var result: [String: String] = [:]
-        // W3: SecureNote ciphers store value in `notes`.
         if let notes = cipher.notes { result["value"] = try await decryptField(notes) }
         if let login = cipher.login {
             if let u = login.username { result["username"] = try await decryptField(u) }
@@ -614,14 +674,14 @@ public actor VaultwardenClient {
         let encName  = try BitwardenCrypto.encrypt(name,  using: keys)
         let encValue = try BitwardenCrypto.encrypt(value, using: keys)
 
-        let url = baseURL.appendingPathComponent("api/ciphers")
+        let url = baseURL.appending(components: "api", "ciphers")
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
 
         let payload = CipherCreateRequest(encryptedName: encName, encryptedValue: encValue)
-        request.httpBody = try JSONEncoder().encode(payload)
+        request.httpBody = try JSONEncoder.secrets.encode(payload)
 
         let (data, response) = try await performRequest(request)
         guard let httpResponse = response as? HTTPURLResponse else {
@@ -632,7 +692,7 @@ public actor VaultwardenClient {
         }
 
         struct CreateResponse: Decodable { let id: String }
-        guard let created = try? JSONDecoder().decode(CreateResponse.self, from: data) else {
+        guard let created = try? JSONDecoder.secrets.decode(CreateResponse.self, from: data) else {
             throw VaultwardenClientError.cipherResponseMalformed
         }
         return created.id
@@ -644,7 +704,7 @@ public actor VaultwardenClient {
     public func deleteCipher(id: String) async throws {
         let token = try await validToken()
 
-        let url = baseURL.appendingPathComponent("api/ciphers/\(id)")
+        let url = baseURL.appending(components: "api", "ciphers", id)
         var request = URLRequest(url: url)
         request.httpMethod = "DELETE"
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
@@ -665,7 +725,7 @@ public actor VaultwardenClient {
     public func listSecrets() async throws -> [[String: String]] {
         let token = try await validToken()
 
-        let url = baseURL.appendingPathComponent("api/ciphers")
+        let url = baseURL.appending(components: "api", "ciphers")
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
@@ -680,7 +740,7 @@ public actor VaultwardenClient {
             struct Item: Decodable { let id: String; let name: String }
             let data: [Item]
         }
-        guard let list = try? JSONDecoder().decode(ListResponse.self, from: data) else {
+        guard let list = try? JSONDecoder.secrets.decode(ListResponse.self, from: data) else {
             throw VaultwardenClientError.cipherResponseMalformed
         }
         // The NAME is an encrypted field too. Returning it raw printed
@@ -713,7 +773,7 @@ public actor VaultwardenClient {
     /// cannot decrypt, which is where you most want to check.
     public func auditEncryption() async throws -> EncryptionAudit {
         let token = try await validToken()
-        var request = URLRequest(url: baseURL.appendingPathComponent("api/ciphers"))
+        var request = URLRequest(url: baseURL.appending(components: "api", "ciphers"))
         request.httpMethod = "GET"
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
 
@@ -725,7 +785,7 @@ public actor VaultwardenClient {
             struct Item: Decodable { let id: String; let name: String }
             let data: [Item]
         }
-        guard let list = try? JSONDecoder().decode(ListResponse.self, from: data) else {
+        guard let list = try? JSONDecoder.secrets.decode(ListResponse.self, from: data) else {
             throw VaultwardenClientError.cipherResponseMalformed
         }
 
@@ -776,7 +836,7 @@ public actor VaultwardenClient {
         var report = ReEncryptionReport()
         report.dryRun = dryRun
 
-        var listRequest = URLRequest(url: baseURL.appendingPathComponent("api/ciphers"))
+        var listRequest = URLRequest(url: baseURL.appending(components: "api", "ciphers"))
         listRequest.httpMethod = "GET"
         listRequest.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         let (listData, listResponse) = try await performRequest(listRequest)
@@ -787,7 +847,7 @@ public actor VaultwardenClient {
             struct Item: Decodable { let id: String; let name: String; let notes: String? }
             let data: [Item]
         }
-        guard let list = try? JSONDecoder().decode(ListResponse.self, from: listData) else {
+        guard let list = try? JSONDecoder.secrets.decode(ListResponse.self, from: listData) else {
             throw VaultwardenClientError.cipherResponseMalformed
         }
 
@@ -816,11 +876,11 @@ public actor VaultwardenClient {
     private func putCipher(
         id: String, name: EncString, notes: EncString, token: String
     ) async throws {
-        var request = URLRequest(url: baseURL.appendingPathComponent("api/ciphers/\(id)"))
+        var request = URLRequest(url: baseURL.appending(components: "api", "ciphers", id))
         request.httpMethod = "PUT"
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONEncoder().encode(
+        request.httpBody = try JSONEncoder.secrets.encode(
             CipherCreateRequest(encryptedName: name, encryptedValue: notes)
         )
 
@@ -844,8 +904,7 @@ public actor VaultwardenClient {
     /// for audit purposes, not for authentication.
     static func resolvedDeviceIdentifier() -> String {
         // 1. Operator-generated UUID file (cross-platform, no IOKit needed).
-        let uuidFilePath = (NSHomeDirectory() as NSString)
-            .appendingPathComponent(".shikki/config/machine-uuid")
+        let uuidFilePath = SecretsPaths.machineUUID(home: NSHomeDirectory()).path
         if let contents = try? String(contentsOfFile: uuidFilePath, encoding: .utf8) {
             let trimmed = contents.trimmingCharacters(in: .whitespacesAndNewlines)
             if !trimmed.isEmpty { return "shikki-brokerd-\(trimmed)" }
@@ -890,7 +949,7 @@ public actor VaultwardenClient {
             if urlError.code == .cannotFindHost || urlError.code == .dnsLookupFailed {
                 throw VaultwardenClientError.vaultHostUnreachable(
                     message: "DNS lookup failed for vault host. "
-                    + "Set SHIKKI_VAULT_URL or ~/.shikki/settings/secrets-brokerd.toml [vault_url]"
+                    + "Set SHIKKI_VAULT_URL or [vault_url] in \(SecretsPaths.settings().path)"
                 )
             }
             throw VaultwardenClientError.networkError(urlError.code)
@@ -934,3 +993,206 @@ private func IOKitMachineUUID() -> String? {
     return uuid
 }
 #endif
+
+// MARK: - Safe re-encryption (spec 02b4fc9d W5)
+
+extension VaultwardenClient {
+
+    /// A `CipherVault` view of this client's `/api/ciphers`, bound to the current session.
+    struct LiveCipherVault: CipherVault {
+        let client: VaultwardenClient
+
+        func listRaw() async throws -> [RawCipher] { try await client.listRawCiphers() }
+        func putRaw(_ cipher: RawCipher) async throws { try await client.putRawCipher(cipher) }
+    }
+
+    fileprivate func listRawCiphers() async throws -> [RawCipher] {
+        guard let token = await sessionCache.currentToken() else { throw VaultwardenClientError.notAuthenticated }
+        var request = URLRequest(url: baseURL.appending(components: "api", "ciphers"))
+        request.httpMethod = "GET"
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        let (data, response) = try await performRequest(request)
+        guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+            throw VaultwardenClientError.fetchSecretFailed(httpStatus: (response as? HTTPURLResponse)?.statusCode ?? 0)
+        }
+        struct CipherList: Decodable { let data: [JSONValue] }
+        guard let list = try? JSONDecoder.secrets.decode(CipherList.self, from: data) else {
+            throw VaultwardenClientError.cipherResponseMalformed
+        }
+        return try list.data.map { item in
+            guard case let .object(fields) = item, case let .string(id)? = fields["id"] else {
+                throw VaultwardenClientError.cipherResponseMalformed
+            }
+            return RawCipher(id: id, json: try RawCipher.canonical(fields))
+        }
+    }
+
+    /// PUTs the cipher's full original JSON with only name and notes changed, so
+    /// type, login, fields and folder survive the rewrite.
+    fileprivate func putRawCipher(_ cipher: RawCipher) async throws {
+        guard let token = await sessionCache.currentToken() else { throw VaultwardenClientError.notAuthenticated }
+        var request = URLRequest(url: baseURL.appending(components: "api", "ciphers", cipher.id))
+        request.httpMethod = "PUT"
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = cipher.json
+        let (_, response) = try await performRequest(request)
+        guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+            throw VaultwardenClientError.createCipherFailed(httpStatus: (response as? HTTPURLResponse)?.statusCode ?? 0)
+        }
+    }
+
+    /// Audit, dry run and re-encrypt on an in-memory copy. GET only against the server.
+    public func rehearseOnCopy(backupURL: URL) async throws -> VaultRehearsalReport {
+        let keys = try await vaultKey.require()
+        let copy: InMemoryCipherVault
+        do {
+            copy = InMemoryCipherVault(try await LiveCipherVault(client: self).listRaw())
+        } catch {
+            throw UnlockStepError(step: .readVault, reason: "\(error)")
+        }
+        do {
+            return try await VaultRehearsalReport.run(copyOf: copy, keys: keys, backupURL: backupURL)
+        } catch {
+            throw UnlockStepError(step: .rehearse, reason: "\(error)")
+        }
+    }
+
+    /// Read-only counts by type and by plaintext / encrypted / error.
+    public func vaultAudit() async throws -> VaultAuditReport {
+        try await VaultAudit.run(vault: LiveCipherVault(client: self), keys: try await vaultKey.require())
+    }
+
+    /// Dry run (apply == false) or the full backed-up, verified, rollback-safe run.
+    public func safeReencrypt(apply: Bool, backupDirectory: URL) async throws -> SafeReencryptReport {
+        let keys = try await vaultKey.require()
+        let runner = SafeReencrypt(vault: LiveCipherVault(client: self), keys: keys)
+        if !apply { return try await runner.dryRun() }
+        let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "")
+        return try await runner.apply(backupURL: backupDirectory.appending(component: "vault-\(stamp).svb"))
+    }
+}
+
+// MARK: - Password login
+
+extension VaultwardenClient {
+
+    private struct PasswordGrantResponse: Decodable {
+        let access_token: String
+        let expires_in: Int
+        let Key: String?
+        let key: String?
+    }
+
+    private struct SecondFactorChallenge: Decodable {
+        let TwoFactorProviders: [JSONValue]?
+        let twoFactorProviders: [JSONValue]?
+
+        var providers: [JSONValue] { TwoFactorProviders ?? twoFactorProviders ?? [] }
+    }
+
+    private static let authenticatorProvider = "0"
+
+    /// A client that holds no API key: it can only be opened by `unlockByPassword`.
+    public static func forPasswordLogin(server: String?, allowHTTPLoopback: Bool = false) throws -> VaultwardenClient {
+        let placeholder = VaultwardenCredentials(clientID: "", clientSecret: "", serverURL: URL(filePath: ""))
+        return try VaultwardenClient(
+            credentials: placeholder, configYmlVaultServer: server, allowHTTPLoopback: allowHTTPLoopback
+        )
+    }
+
+    public var serverAddress: String { baseURL.absoluteString }
+
+    /// Logs in as `email` with the master password and unlocks. The server checks
+    /// the pair, so a wrong one fails at `login`, and a failure to open the
+    /// account key afterwards is a derivation problem. Reads no Keychain item.
+    public func unlockByPassword(
+        masterPassword: String,
+        email: String,
+        secondFactorCode: @Sendable () -> String?
+    ) async throws {
+        let account = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let parameters: VaultKDFParameters
+        let master: SymmetricKey
+        do {
+            parameters = try await VaultUnlock.fetchKDFParameters(baseURL: baseURL, email: account, session: session)
+            master = try BitwardenCrypto.masterKey(
+                masterPassword: masterPassword, email: account,
+                kdf: parameters.kdf, iterations: parameters.iterations
+            )
+        } catch {
+            throw UnlockStepError(step: .prelogin, reason: "\(error)")
+        }
+
+        var form = [
+            ("grant_type", "password"),
+            ("username", account),
+            ("password", try BitwardenCrypto.loginHash(masterKey: master, masterPassword: masterPassword)),
+            ("scope", "api offline_access"),
+            ("client_id", "cli"),
+            ("deviceType", "8"),
+            ("deviceIdentifier", Self.resolvedDeviceIdentifier()),
+            ("deviceName", "shikki-secrets-rehearsal"),
+        ]
+        var (data, status) = try await postToken(form)
+        if status == 400,
+           let challenge = try? JSONDecoder.secrets.decode(SecondFactorChallenge.self, from: data),
+           !challenge.providers.isEmpty {
+            let offersAuthenticator = challenge.providers.contains {
+                $0 == .string(Self.authenticatorProvider) || $0 == .int(0)
+            }
+            guard offersAuthenticator else {
+                throw UnlockStepError(step: .login, reason: "the account needs a second factor that cannot be typed here (only an authenticator code is supported)")
+            }
+            guard let code = secondFactorCode(), !code.isEmpty else {
+                throw UnlockStepError(step: .login, reason: "no authenticator code was entered")
+            }
+            form += [("twoFactorToken", code), ("twoFactorProvider", Self.authenticatorProvider), ("twoFactorRemember", "0")]
+            (data, status) = try await postToken(form)
+        }
+        guard (200...299).contains(status) else {
+            throw UnlockStepError(
+                step: .login,
+                reason: LoginRejection.reason(
+                    body: data, status: status, server: serverAddress,
+                    redacting: form.filter { ["password", "twoFactorToken"].contains($0.0) }.map(\.1) + [masterPassword]
+                )
+            )
+        }
+        guard let grant = try? JSONDecoder.secrets.decode(PasswordGrantResponse.self, from: data) else {
+            throw UnlockStepError(step: .login, reason: "the server's answer was not a token")
+        }
+        await sessionCache.setToken(
+            grant.access_token, expiresAt: Date().addingTimeInterval(TimeInterval(grant.expires_in))
+        )
+
+        guard let protectedKey = grant.Key ?? grant.key else {
+            throw UnlockStepError(step: .unwrapAccountKey, reason: "the server sent no account key")
+        }
+        do {
+            let keys = try VaultUnlock.deriveSessionKeys(
+                masterPassword: masterPassword, email: account,
+                parameters: parameters, protectedKey: protectedKey
+            )
+            await vaultKey.unlock(with: keys)
+        } catch {
+            throw UnlockStepError(
+                step: .unwrapAccountKey,
+                reason: "the server accepted the login, but the account key does not open with the key derived from it (\(error))"
+            )
+        }
+    }
+
+    private func postToken(_ form: [(String, String)]) async throws -> (Data, Int) {
+        var request = URLRequest(url: baseURL.appending(components: "identity", "connect", "token"))
+        request.httpMethod = "POST"
+        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        request.httpBody = Data(form.map { "\($0.0)=\($0.1.urlFormEncoded)" }.joined(separator: "&").utf8)
+        do {
+            let (data, response) = try await performRequest(request)
+            return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
+        } catch {
+            throw UnlockStepError(step: .login, reason: "\(error)")
+        }
+    }
+}

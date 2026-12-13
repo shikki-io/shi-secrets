@@ -66,8 +66,7 @@ public struct AdminAction: Codable, Sendable, Equatable {
     /// verifier MUST agree on this encoding byte-for-byte or every
     /// signature is a `.badSignature`.
     public func canonicalBytes() throws -> Data {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys]
+        let encoder = JSONEncoder.secretsSorted
         encoder.dateEncodingStrategy = .iso8601
         return try encoder.encode(self)
     }

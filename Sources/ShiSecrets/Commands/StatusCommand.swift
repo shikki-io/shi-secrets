@@ -9,6 +9,7 @@
 // can swap in fakes).
 
 import Foundation
+import ShellKit
 import ShiSecretsKit
 
 // MARK: - Health model
@@ -144,16 +145,15 @@ public struct LiveBrokerdProbe: BrokerdProbing {
     public init() {}
 
     public func pids() -> [Int] {
-        let task = Process() // shi-doctor: process-bypass exempt — pgrep probe for running brokerd PIDs; no pure-Swift pid-by-name API
-        task.executableURL = URL(fileURLWithPath: "/usr/bin/pgrep")
-        task.arguments = ["-f", "shikki-secrets-brokerd"]
-        let out = Pipe()
-        task.standardOutput = out
-        task.standardError = Pipe()
-        do { try task.run() } catch { return [] }
-        task.waitUntilExit()
-        let raw = String(data: out.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-        return raw.split(separator: "\n").compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }
+        do {
+            let result = try TimedShellExecutor.runBlocking(["pgrep", "-f", "shikki-secrets-brokerd"], timeout: 5)
+            return String(decoding: result.stdout, as: UTF8.self)
+                .split(whereSeparator: \.isNewline)
+                .compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }
+        } catch {
+            fputs("WARNING: could not look for a running broker: \(error)\n", stderr)
+            return []
+        }
     }
 
     public func socketBound() -> Bool {
@@ -169,7 +169,7 @@ public struct LiveBrokerdProbe: BrokerdProbing {
     }
 
     public func cacheModifiedAt() -> Date? {
-        let path = NSString(string: "~/.shikki/cache/secrets-brokerd/cache.json").expandingTildeInPath
+        let path = SecretsPaths.statusCache().path
         let attrs = try? FileManager.default.attributesOfItem(atPath: path)
         return attrs?[.modificationDate] as? Date
     }
@@ -187,7 +187,7 @@ public struct LiveBrokerdProbe: BrokerdProbing {
     }
 
     public func lastSyncAt() -> Date? {
-        let path = NSString(string: "~/.shikki/state/secrets-brokerd-last-sync").expandingTildeInPath
+        let path = SecretsPaths.lastSync().path
         let attrs = try? FileManager.default.attributesOfItem(atPath: path)
         return attrs?[.modificationDate] as? Date
     }
@@ -304,9 +304,13 @@ public struct StatusCommand {
             sync: describe(s.sync),
             overall: s.overall.rawValue
         )
-        let enc = JSONEncoder()
-        enc.outputFormatting = [.sortedKeys]
-        return (try? String(data: enc.encode(out), encoding: .utf8)) ?? "{}"
+        let enc = JSONEncoder.secretsSorted
+        do {
+            return String(decoding: try enc.encode(out), as: UTF8.self)
+        } catch {
+            fputs("WARNING: status could not be written as JSON: \(error)\n", stderr)
+            return "{}"
+        }
     }
 
     private static func describe(_ b: BrokerdHealth) -> String {

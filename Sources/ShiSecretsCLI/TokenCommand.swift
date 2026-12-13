@@ -149,8 +149,7 @@ public struct TokenCommand: Sendable {
             }
             let signed: SignedAdminAction
             do {
-                let decoder = JSONDecoder()
-                decoder.dateDecodingStrategy = .iso8601
+                let decoder = JSONDecoder.secretsISO8601
                 signed = try decoder.decode(SignedAdminAction.self, from: bytes)
             } catch {
                 throw TokenCommandError.signedEnvelopeMalformed(detail: String(describing: error))

@@ -15,8 +15,7 @@
 // encode/decode operations so server and client can't drift without a
 // JSONDecoder failure catching the mismatch.
 //
-// Thread-safety: cipher state is protected by NSLock — no `await` is held
-// while the lock is acquired, so there is no risk of actor re-entrancy.
+// Thread-safety: all mutable state sits in one LockedState.
 //
 // Port allocation: In Vapor 4.122.x, app.http.server.shared.localAddress
 // returns nil after startup() because NIO's channel binding completes
@@ -31,6 +30,8 @@
 // (Vapor's sync lifecycle API) which runs lifecycle.shutdown() + lifecycle.wait(),
 // stopping the ServeCommand and satisfying Vapor's deinit assertion.
 
+import CoreKit
+import Crypto
 import Foundation
 import Vapor
 import ShiSecretsKit
@@ -41,28 +42,54 @@ import Security
 
 // MARK: - FakeVaultwardenServer
 
-final class FakeVaultwardenServer: @unchecked Sendable {
+final class FakeVaultwardenServer: Sendable {
 
-    // MARK: Properties
+    // MARK: Mutable state
 
-    private var vaporApp: Application?
-    private(set) var port: Int = 0
-
-    // MARK: Cipher state (NSLock-protected, synchronous access)
-
-    private let stateLock = NSLock()
-    private var _ciphers: [String: CipherRow] = [:]
-
-    struct CipherRow {
+    struct CipherRow: Sendable {
         let id: String
         let encName: String   // EncString wire form from client
         let encNotes: String  // EncString wire form from client
     }
 
+    private struct State: Sendable {
+        var app: Application?
+        var port = 0
+        var ciphers: [String: CipherRow] = [:]
+        var protectedKey: String
+        var grantTypes: [String] = []
+        var usernames: [String] = []
+        var authenticatorCode: String?
+    }
+
+    private let state: LockedState<State>
+
+    var port: Int { state.withLock { $0.port } }
+    var protectedKey: String { state.withLock { $0.protectedKey } }
+
+    /// The `username` of every password grant, in order.
+    var usernames: [String] { state.withLock { $0.usernames } }
+
+    /// Makes password logins need this authenticator code, answered the way
+    /// Vaultwarden does: only after the password has been accepted.
+    func requireAuthenticatorCode(_ code: String) {
+        state.withLock { $0.authenticatorCode = code }
+    }
+
+    /// The grant types the token endpoint received, in order.
+    var grantTypes: [String] { state.withLock { $0.grantTypes } }
+
+    /// Serves an account key that was wrapped under a different master key.
+    func breakAccountKey() throws {
+        let other = SymmetricKeyPair(encKey: .init(size: .bits256), macKey: .init(size: .bits256))
+        let wrapped = try BitwardenCrypto.encrypt(Data(count: 64), using: other).serialized
+        state.withLock { $0.protectedKey = wrapped }
+    }
+
     // MARK: Fixture (immutable after init)
 
     let accessToken: String
-    let protectedKey: String     // serialized EncString valid for fixture credentials
+    private let passwordLogin: (email: String, hash: String)
     let kdfIterations: Int = 5_000
     let clientID: String
     let clientSecret: String
@@ -82,7 +109,7 @@ final class FakeVaultwardenServer: @unchecked Sendable {
     ) throws {
         self.clientID     = clientID
         self.clientSecret = clientSecret
-        self.accessToken  = "fake-e2e-tok-\(UUID().uuidString.prefix(8))"
+        self.accessToken  = "fake-e2e-tok-\(UUID().uuidString.prefix(8))" // shi-doctor: secret-scan exempt — test fixture
 
         // Derive the stretched key from fixture credentials — real PBKDF2 crypto.
         let masterKey = try BitwardenCrypto.masterKey(
@@ -92,6 +119,10 @@ final class FakeVaultwardenServer: @unchecked Sendable {
             iterations: kdfIterations
         )
         let stretched = BitwardenCrypto.stretchMasterKey(masterKey)
+        self.passwordLogin = (
+            email.trimmingCharacters(in: .whitespaces).lowercased(),
+            try BitwardenCrypto.loginHash(masterKey: masterKey, masterPassword: masterPassword)
+        )
 
         // Generate a random 64-byte account key (32 encKey + 32 macKey).
         var raw = [UInt8](repeating: 0, count: 64)
@@ -100,7 +131,7 @@ final class FakeVaultwardenServer: @unchecked Sendable {
 
         // Encrypt account key with stretched master key → protectedKey wire form.
         let enc = try BitwardenCrypto.encrypt(userKeyData, using: stretched)
-        self.protectedKey = enc.serialized
+        self.state = LockedState(State(protectedKey: enc.serialized))
     }
 
     // MARK: Lifecycle
@@ -134,8 +165,10 @@ final class FakeVaultwardenServer: @unchecked Sendable {
             throw error
         }
 
-        self.port = ephemeralPort
-        self.vaporApp = app
+        state.withLock {
+            $0.port = ephemeralPort
+            $0.app = app
+        }
     }
 
     /// Stop the server. Synchronous so it can be called from a defer block.
@@ -150,9 +183,11 @@ final class FakeVaultwardenServer: @unchecked Sendable {
     /// — this is the only flag the deinit assertion checks. The Application and
     /// its NIO event loop group are then released via ARC when vaporApp is nil.
     func stop() {
-        guard let app = vaporApp else { return }
-        vaporApp = nil
-        app.running?.stop()   // sets ServeCommand.running = false → satisfies deinit assert
+        let app = state.withLock { state -> Application? in
+            defer { state.app = nil }
+            return state.app
+        }
+        app?.running?.stop()
     }
 
     // MARK: - Port allocation
@@ -191,7 +226,7 @@ final class FakeVaultwardenServer: @unchecked Sendable {
     /// Asserts all stored ciphers carry EncStrings (not plaintext).
     /// Throws if any field does not carry the `2.` AES256_CBC_HMAC_SHA256 prefix.
     func assertCiphersAreEncrypted() throws {
-        let rows = stateLock.withLock { Array(_ciphers.values) }
+        let rows = state.withLock { Array($0.ciphers.values) }
         for row in rows {
             guard row.encName.hasPrefix("2.") else {
                 throw FakeServerError.plaintextField("name", row.encName)
@@ -242,6 +277,10 @@ final class FakeVaultwardenServer: @unchecked Sendable {
         ciphers.delete(":id") { req async throws -> Response in
             try capturedSelf.handleDeleteCipher(id: req.parameters.require("id"))
         }
+
+        ciphers.put(":id") { req async throws -> Response in
+            try await capturedSelf.handlePutCipher(req, id: req.parameters.require("id"))
+        }
     }
 
     // MARK: - Route handlers
@@ -265,12 +304,34 @@ final class FakeVaultwardenServer: @unchecked Sendable {
             params[key] = val
         }
 
-        guard params["client_id"] == clientID,
-              params["client_secret"] == clientSecret else {
-            return try Self.makeJSONResponse(
-                VWErrorBody(error: "invalid_client", error_description: "client credentials invalid"),
-                status: .badRequest
-            )
+        let grant = params["grant_type"] ?? ""
+        state.withLock { $0.grantTypes.append(grant) }
+        if grant == "password" {
+            let username = params["username"] ?? ""
+            state.withLock { $0.usernames.append(username) }
+            guard params["username"] == passwordLogin.email,
+                  params["password"] == passwordLogin.hash,
+                  params["scope"] == "api offline_access" else {
+                return try Self.makeJSONResponse(
+                    VWRejection("Username or password is incorrect. Try again"), status: .badRequest
+                )
+            }
+            if let code = state.withLock({ $0.authenticatorCode }) {
+                guard let typed = params["twoFactorToken"] else {
+                    return try Self.makeJSONResponse(VWTwoFactorRequired(), status: .badRequest)
+                }
+                guard typed == code, params["twoFactorProvider"] == "0" else {
+                    return try Self.makeJSONResponse(VWRejection("Invalid TOTP code!"), status: .badRequest)
+                }
+            }
+        } else {
+            guard params["client_id"] == clientID,
+                  params["client_secret"] == clientSecret else {
+                return try Self.makeJSONResponse(
+                    VWErrorBody(error: "invalid_client", error_description: "client credentials invalid"),
+                    status: .badRequest
+                )
+            }
         }
         guard params["deviceType"] != nil,
               params["deviceIdentifier"] != nil else {
@@ -301,7 +362,7 @@ final class FakeVaultwardenServer: @unchecked Sendable {
         let data = buffer.getData(at: buffer.readerIndex, length: buffer.readableBytes) ?? Data()
         let body: VWCipherCreateRequest
         do {
-            body = try JSONDecoder().decode(VWCipherCreateRequest.self, from: data)
+            body = try JSONDecoder.secrets.decode(VWCipherCreateRequest.self, from: data)
         } catch {
             return try Self.makeJSONResponse(
                 VWErrorBody(error: "invalid_body", error_description: nil),
@@ -310,21 +371,21 @@ final class FakeVaultwardenServer: @unchecked Sendable {
         }
 
         let id = UUID().uuidString
-        stateLock.withLock {
-            _ciphers[id] = CipherRow(id: id, encName: body.name, encNotes: body.notes)
+        state.withLock {
+            $0.ciphers[id] = CipherRow(id: id, encName: body.name, encNotes: body.notes)
         }
 
         return try Self.makeJSONResponse(VWCipherCreateResponse(id: id, name: body.name))
     }
 
     private func handleListCiphers() throws -> Response {
-        let rows  = stateLock.withLock { Array(_ciphers.values) }
-        let items = rows.map { VWCipherListItem(id: $0.id, name: $0.encName) }
+        let rows  = state.withLock { Array($0.ciphers.values) }
+        let items = rows.map { VWCipherListItem(id: $0.id, name: $0.encName, notes: $0.encNotes) }
         return try Self.makeJSONResponse(VWCipherListResponse(data: items))
     }
 
     private func handleGetCipher(id: String) throws -> Response {
-        let row = stateLock.withLock { _ciphers[id] }
+        let row = state.withLock { $0.ciphers[id] }
         guard let row else {
             return try Self.makeJSONResponse(
                 VWErrorBody(error: "cipher_not_found", error_description: nil),
@@ -336,8 +397,51 @@ final class FakeVaultwardenServer: @unchecked Sendable {
         )
     }
 
+    /// Seed a plaintext cipher directly into the server's state — bypasses the normal
+    /// create path (which always receives encrypted content from the client).
+    /// Used in T-07 to simulate legacy pre-encryption entries.
+    func seedPlaintextCipher(name: String, notes: String) -> String {
+        let id = UUID().uuidString
+        state.withLock {
+            $0.ciphers[id] = CipherRow(id: id, encName: name, encNotes: notes)
+        }
+        return id
+    }
+
+    private func handlePutCipher(_ req: Request, id: String) async throws -> Response {
+        let maybeBuffer = try await req.body.collect(max: 65_536).get()
+        guard let buffer = maybeBuffer else {
+            return try Self.makeJSONResponse(
+                VWErrorBody(error: "empty_body", error_description: nil),
+                status: .badRequest
+            )
+        }
+        let data = buffer.getData(at: buffer.readerIndex, length: buffer.readableBytes) ?? Data()
+        let body: VWCipherCreateRequest
+        do {
+            body = try JSONDecoder.secrets.decode(VWCipherCreateRequest.self, from: data)
+        } catch {
+            return try Self.makeJSONResponse(
+                VWErrorBody(error: "invalid_body", error_description: nil),
+                status: .badRequest
+            )
+        }
+        let updated = state.withLock { state -> Bool in
+            guard state.ciphers[id] != nil else { return false }
+            state.ciphers[id] = CipherRow(id: id, encName: body.name, encNotes: body.notes)
+            return true
+        }
+        guard updated else {
+            return try Self.makeJSONResponse(
+                VWErrorBody(error: "cipher_not_found", error_description: nil),
+                status: .notFound
+            )
+        }
+        return try Self.makeJSONResponse(VWCipherCreateResponse(id: id, name: body.name))
+    }
+
     private func handleDeleteCipher(id: String) throws -> Response {
-        guard stateLock.withLock({ _ciphers.removeValue(forKey: id) }) != nil else {
+        guard state.withLock({ $0.ciphers.removeValue(forKey: id) }) != nil else {
             return try Self.makeJSONResponse(
                 VWErrorBody(error: "cipher_not_found", error_description: nil),
                 status: .notFound
@@ -352,7 +456,7 @@ final class FakeVaultwardenServer: @unchecked Sendable {
         _ value: T,
         status: HTTPStatus = .ok
     ) throws -> Response {
-        let data = try JSONEncoder().encode(value)
+        let data = try JSONEncoder.secrets.encode(value)
         var headers = HTTPHeaders()
         headers.add(name: .contentType, value: "application/json")
         return Response(

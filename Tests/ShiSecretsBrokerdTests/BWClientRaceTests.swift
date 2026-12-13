@@ -30,7 +30,7 @@ import Glibc
 struct BWClientRaceTests {
 
     private func socketPath() -> String {
-        "/tmp/sh-br-\(UUID().uuidString.prefix(8)).s"
+        shortTemporaryPath("sh-br-\(UUID().uuidString.prefix(8)).s")
     }
 
     /// Test double — `isSessionValid` toggles true→false across two
@@ -66,23 +66,23 @@ struct BWClientRaceTests {
             }
         }
 
-        func get(name: String) async throws -> [String: String] {
+        func get(name: String) async throws(BWClientError) -> [String: String] {
             throw BWClientError.sessionInvalidated
         }
 
-        func set(name: String, value: String) async throws {
+        func set(name: String, value: String) async throws(BWClientError) {
             throw BWClientError.sessionInvalidated
         }
 
-        func delete(name: String) async throws {
+        func delete(name: String) async throws(BWClientError) {
             throw BWClientError.sessionInvalidated
         }
 
-        func list() async throws -> [String] {
+        func list() async throws(BWClientError) -> [String] {
             throw BWClientError.sessionInvalidated
         }
 
-        func update(name: String, fields: [String: String]) async throws {
+        func update(name: String, fields: [String: String]) async throws(BWClientError) {
             throw BWClientError.sessionInvalidated
         }
 
@@ -90,10 +90,15 @@ struct BWClientRaceTests {
             _sessionEpoch &+= 1
         }
 
-        // Vault unlock stubs — RacingBWClient exercises the mint-vs-invalidate
-        // race only; vault unlock is not exercised here.
-        func unlock(masterPassword: String, email: String) async throws {}
+        func unlock(masterPassword: String, email: String) async throws(BWClientError) {}
         var isVaultUnlocked: Bool { false }
+        func lock() async throws(BWClientError) {}
+        func lockMemoryOnly() async throws(BWClientError) {}
+        var lockReason: String? { nil }
+        var custodyBackend: String? { nil }
+        func reEncryptLegacyPlaintext(dryRun: Bool) async throws(BWClientError) -> VaultReencryptResult {
+            VaultReencryptResult(count: 0, failures: [:])
+        }
     }
 
     @Test("bw invalidate between prepare and persist → .deny(.brokerSessionInvalid) + compensateRevoke seam (T2)")

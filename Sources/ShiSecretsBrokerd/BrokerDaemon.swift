@@ -127,6 +127,14 @@ public actor BrokerDaemon {
     /// required by `ShiSecretsModule`.
     public let adminVerifier: AdminActionVerifier?
 
+    /// DeviceLockObserver + test seam.
+    /// Both are nil until wireDeviceLock(_:simulationSource:) is called.
+    /// Not init parameters — keeps BrokerDaemon.init non-breaking.
+    public var deviceLockObserver: DeviceLockObserver?
+    /// Non-nil only in devMode (--dry-run). Used by BrokerWireDispatcher
+    /// for vault.simulate.device_lock / vault.simulate.device_unlock.
+    public var simulationLockSource: ManualDeviceLockSignalSource?
+
     // Cached kernel collaborators used by T53 registration.
     private let anomalyStaging: AnomalyStaging
     private let activeSessions: ActiveSessions
@@ -179,6 +187,27 @@ public actor BrokerDaemon {
         self.anomalyStaging = anomalyStaging
         self.activeSessions = activeSessions
         self.devMode = devMode
+    }
+
+    // MARK: - Device lock wiring (spec 7c2e9a14 W2)
+
+    /// Wire a DeviceLockObserver (and optional test seam) into this daemon.
+    ///
+    /// Must be called before `start()` for the observer to begin listening.
+    /// Calling after `start()` is safe but the observer will start immediately.
+    ///
+    /// - Parameters:
+    ///   - observer: The observer to wire. Stored and started during `start()`.
+    ///   - simulationSource: The `ManualDeviceLockSignalSource` used by the
+    ///     observer's signal source; exposed so `BrokerWireDispatcher` can fire
+    ///     test events via `vault.simulate.device_lock/unlock`. Only set in
+    ///     `--dry-run` mode.
+    public func wireDeviceLock(
+        _ observer: DeviceLockObserver,
+        simulationSource: ManualDeviceLockSignalSource? = nil
+    ) {
+        self.deviceLockObserver    = observer
+        self.simulationLockSource  = simulationSource
     }
 
     // MARK: - start
@@ -239,6 +268,9 @@ public actor BrokerDaemon {
         if !devMode {
             try await registerKernelJobs()
         }
+
+        await deviceLockObserver?.start()
+
         started = true
     }
 
@@ -268,7 +300,7 @@ public actor BrokerDaemon {
         try await kernel.register(
             id: "secrets.anomaly.listener",
             job: anomalyJob,
-            schedule: .onEvent("shikki.secrets.anomaly"),
+            schedule: .onEvent(SecretsSubject.anomaly.name),
             qos: .hot
         )
         let sweepJob = ConversationSweepJob(engine: engine, activeSessions: activeSessions)
@@ -409,22 +441,16 @@ public actor BrokerDaemon {
             return .deny(.brokerSessionInvalid)
         }
 
-        // W4.2 — caller-type dispatch (BR-H-01).
-        // Local unix callers that are NOT llm-touched get the plaintext back
-        // (bound to the jti from the minted token). MCP / llm-touched callers
-        // always get the safer ephemeralToken path.
-        //
-        // Note: never log plaintext (ShikkiSecretsLogger / BR-G-01).
         let jti = prepared.token.claims.jti
         if wrapped.transport == .unix && !wrapped.llmTouched {
             let secretName = deriveSecretName(from: request.scope)
-            do {
-                let fields = try await bwClient.get(name: secretName)
+            switch await bwClient.fields(named: secretName) {
+            case let .success(fields):
                 if let plaintext = fields["value"], !plaintext.isEmpty {
                     return .boundPlaintext(jti: jti, plaintext: plaintext)
                 }
                 // Vault entry missing or empty field — fall through to token.
-            } catch {
+            case let .failure(error):
                 // Locked / logged out is an expected state the operator must
                 // fix: refuse with a named reason instead of handing back a
                 // token the unix client cannot use. Revoke the minted jti.
@@ -679,4 +705,11 @@ public actor BrokerDaemon {
             )
         }
     }
+}
+
+/// The kernel event subjects the broker listens to.
+enum SecretsSubject: String {
+    case anomaly
+
+    var name: String { ["shikki", "secrets", rawValue].joined(separator: ".") }
 }

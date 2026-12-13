@@ -49,12 +49,12 @@ public struct EntitlementConfig: Sendable, Codable, Equatable {
         bytes: Data,
         signature: Data,
         pub: Curve25519.Signing.PublicKey
-    ) throws -> EntitlementConfig {
+    ) throws(LoadError) -> EntitlementConfig {
         guard pub.isValidSignature(signature, for: bytes) else {
             throw LoadError.signatureMismatch
         }
         do {
-            let payload = try JSONDecoder().decode(Payload.self, from: bytes)
+            let payload = try JSONDecoder.secrets.decode(Payload.self, from: bytes)
             return EntitlementConfig(payload: payload)
         } catch {
             throw LoadError.decodeFailed(String(describing: error))

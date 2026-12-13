@@ -18,23 +18,28 @@ public struct ShiSecretsPlugin: PluginCLISurface {
     public static let subVerbs: [String] = [
         "list",
         "get",
+        "issue",
         "set",
         "status",
         "secrets-to-env",
+        "to-env",
+        "delete",
+        "cutover",
+        "install",
         "rotate",
         "blast-radius",
         "revoke",
         "audit",
         "brokerd",
-        "setup",           // W3.1: `shi secrets setup vault-credentials` + W6 `shi secrets setup wizard`
-        "login",           // W7: bootstrap canonical brokerd plist
-        "logout",          // W7: bootout all labels + archive stale plists
-        "status",          // W8: one-line health (exit 0/1/2)
+        "setup",
+        "login",
+        "logout",
+        "status",
     ]
 
     /// Dispatch entry-point called by shikki-cli for `shi secrets <subVerb> [args...]`.
     public static func execute(subVerb: String, args: [String]) async throws -> Int32 {
-        let socketPath = ProcessInfo.processInfo.environment["SHIKKI_BROKER_SOCKET"]
+        let socketPath = SecretsEnvKey.value(.brokerSocket)
             ?? BrokerSocketPath.resolve()
 
         switch subVerb {
@@ -55,30 +60,48 @@ public struct ShiSecretsPlugin: PluginCLISurface {
             return try await SecretsListCommand(namespace: ns, json: jsonFlag).run(brokerSocket: socketPath)
 
         case "get":
-            guard let uri = args.first else {
-                fputs("Usage: shi secrets get <uri> [--ephemeral] [--value] [--json]\n", stderr)
+            guard let uri = args.first(where: { $0 != SecretGetFlag.checkExists.rawValue }) else {
+                fputs("Usage: shi secrets get <uri> [--ephemeral] [--value] [--json] [--check-exists]\n", stderr)
                 return 1
             }
             let ephemeral = args.contains("--ephemeral")
             let valueFlag = args.contains("--value")
             let jsonFlag = args.contains("--json")
-            return try await SecretsGetCommand(uri: uri, ephemeral: ephemeral, value: valueFlag, json: jsonFlag)
+            return try await SecretsGetCommand(uri: uri, ephemeral: ephemeral, value: valueFlag, json: jsonFlag,
+                                          checkExists: args.contains(SecretGetFlag.checkExists.rawValue))
                 .run(brokerSocket: socketPath)
 
+        case "issue":
+            return await SecretsIssueCommand.run(args: args, brokerSocket: socketPath)
+
         case "set":
-            guard let arg = args.first else {
-                fputs("Usage: shi secrets set <uri>=<value> [--json]\n", stderr)
+            let command: SecretsSetCommand
+            do {
+                command = try SecretsSetCommand.parse(args: args)
+            } catch {
+                fputs("ERROR: \(error)\nUsage: shi secrets set <uri>=<value> | <uri> --stdin | <uri> --from-file PATH [--json]\n", stderr)
                 return 1
             }
-            let jsonFlag = args.contains("--json")
-            return try await SecretsSetCommand(uriEqualsValue: arg, json: jsonFlag)
-                .run(brokerSocket: socketPath)
+            return try await command.run(brokerSocket: socketPath)
 
         case "status":
             let jsonFlag = args.contains("--json")
             return try await SecretsStatusCommand(json: jsonFlag).run(brokerSocket: socketPath)
 
-        case "secrets-to-env":
+        case "install":
+            return HankoInstall.runCommand(arguments: args)
+
+        case "cutover":
+            return await HankoCutover.runCommand(apply: args.contains("--apply"), brokerSocket: socketPath)
+
+        case "delete":
+            guard let uri = args.first else {
+                fputs("Usage: shi secrets delete <uri>\n", stderr)
+                return 1
+            }
+            return try await SecretsDeleteCommand(uri: uri).run(brokerSocket: socketPath)
+
+        case "secrets-to-env", "to-env":
             // Parse: --secret KEY=<uri> [--secret KEY2=<uri2>] -- <cmd...>
             var secrets: [(envKey: String, uri: String)] = []
             var cmd: [String] = []
@@ -166,12 +189,15 @@ public struct ShiSecretsPlugin: PluginCLISurface {
         case "status":
             return runStatus(args: args)
 
+        case "vault":
+            return await runVault(args: args)
+
         case "setup":
             // `shi secrets setup wizard [flags]`            — W6 one-click bootstrap
             // `shi secrets setup vault-credentials [flags]` — W3.1 seed-only verb
             // `shi secrets setup install` — install launchd plist (referenced in error messages)
             guard let subAction = args.first else {
-                fputs("Usage: shi secrets setup <wizard|vault-credentials|install> [flags]\n", stderr)
+                fputs("Usage: shi secrets setup <wizard|vault-credentials|master-password|install> [flags]\n", stderr)
                 return 1
             }
             switch subAction {
@@ -179,6 +205,8 @@ public struct ShiSecretsPlugin: PluginCLISurface {
                 return await runSetupWizard(args: Array(args.dropFirst()))
             case "vault-credentials":
                 return await runSetupVaultCredentials(args: Array(args.dropFirst()))
+            case "master-password":
+                return await runSetupMasterPassword(args: Array(args.dropFirst()))
             case "install":
                 fputs(
                     """
@@ -190,7 +218,7 @@ public struct ShiSecretsPlugin: PluginCLISurface {
                 )
                 return 1
             default:
-                fputs("Unknown setup sub-action: \(subAction). Try: wizard, vault-credentials, install\n", stderr)
+                fputs("Unknown setup sub-action: \(subAction). Try: wizard, vault-credentials, master-password, install\n", stderr)
                 return 1
             }
 
@@ -253,6 +281,55 @@ public struct ShiSecretsPlugin: PluginCLISurface {
             noVerify: noVerify
         )
         return await cmd.run()
+    }
+
+    /// `shi secrets vault reencrypt [--apply] [--json]`: dry run unless `--apply`.
+    private static func runVault(args: [String]) async -> Int32 {
+        let rest = Array(args.dropFirst())
+        if rest.first == "audit", Set(rest.dropFirst()).isSubset(of: ["--json"]) {
+            return await SecretsVaultAuditCommand(json: rest.contains("--json")).run()
+        }
+        guard rest.first == "reencrypt" else {
+            fputs("Usage: shi secrets vault <audit [--json] | reencrypt [--apply] [--json]>\n", stderr)
+            return rest.first == "--help" || rest.first == "-h" ? 0 : 1
+        }
+        let flags = Set(rest.dropFirst())
+        guard flags.isSubset(of: ["--apply", "--json"]) else {
+            fputs("Usage: shi secrets vault reencrypt [--apply] [--json]\n", stderr)
+            return 1
+        }
+        return await SecretsVaultReencryptCommand(apply: flags.contains("--apply"), json: flags.contains("--json")).run()
+    }
+
+    private static func runSetupMasterPassword(args: [String]) async -> Int32 {
+        var email: String? = nil
+        var fromStdin = false
+        var i = 0
+        while i < args.count {
+            switch args[i] {
+            case "--email", "-e":
+                i += 1; if i < args.count { email = args[i] }
+            case "--password-stdin":
+                fromStdin = true
+            default:
+                fputs("Usage: shi secrets setup master-password --email <email> [--password-stdin]\n", stderr)
+                return args[i] == "--help" || args[i] == "-h" ? 0 : 1
+            }
+            i += 1
+        }
+        guard let email, !email.isEmpty else {
+            fputs("ERROR: --email is required.\n", stderr)
+            return 1
+        }
+        #if canImport(Security) && os(macOS)
+        let store: any MasterPasswordStore = SecItemMasterPasswordStore(gate: TouchIDGate())
+        #else
+        fputs("ERROR: the Keychain master password is macOS only.\n", stderr)
+        return 1
+        #endif
+        #if canImport(Security) && os(macOS)
+        return await SecretsSetupMasterPasswordCommand(email: email, fromStdin: fromStdin, store: store).run()
+        #endif
     }
 
     private static func printSetupVaultCredentialsHelp() {

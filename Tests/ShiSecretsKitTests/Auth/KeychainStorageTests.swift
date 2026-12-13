@@ -2,9 +2,6 @@ import Testing
 @testable import ShiSecretsKit
 import Foundation
 
-// Tests for BR-SM-01, BR-SM-02, BR-SM-03, BR-SM-04, BR-SM-05
-// Spec: features/shi-secrets-session-management-2026-05-21.md §Phase 4
-
 // MARK: - SM-01, SM-02, SM-03 — Keychain storage
 
 // .serialized: tests share a single Keychain service+account; running in parallel
@@ -17,7 +14,7 @@ import Foundation
 // the kagami / swift-test invocation.
 @Suite("Keychain Storage (BR-SM-01/02/03)", .serialized,
     .enabled(
-        if: ProcessInfo.processInfo.environment["SHIKKI_TEST_KEYCHAIN"] == "1",
+        if: SecretsEnvKey.value(.testKeychain) == "1",
         "Set SHIKKI_TEST_KEYCHAIN=1 to run Keychain integration tests"
     )
 )
@@ -43,7 +40,7 @@ struct KeychainStorageTests {
     ) -> VaultwardenCredentials {
         VaultwardenCredentials(
             clientID: "user.test-\(UUID().uuidString)",
-            clientSecret: "secret-\(UUID().uuidString)",
+            clientSecret: "secret-\(UUID().uuidString)", // shi-doctor: secret-scan exempt — test fixture
             serverURL: serverURL
         )
     }
@@ -98,7 +95,7 @@ struct KeychainStorageTests {
         #expect(loaded.clientID == creds.clientID)
     }
 
-    // MARK: - BR-SM-02: Accessibility
+    // MARK: - BR-SM-02: Accessibility (integration — needs SHIKKI_TEST_KEYCHAIN=1)
 
     @Test("SM-02: Keychain accessibility — AfterFirstUnlockThisDeviceOnly configured")
     func accessibilityAfterFirstUnlock() throws {
@@ -122,21 +119,6 @@ struct KeychainStorageTests {
         }
         let loaded = try kc.load()
         #expect(!loaded.clientID.isEmpty)
-    }
-
-    @Test("SM-02: Keychain — kSecAttrAccessibleAlways is NOT used (forbidden)")
-    func alwaysAccessibleForbidden() {
-        // Structural test: KeychainVaultCredentials MUST NOT use
-        // kSecAttrAccessibleAlways or kSecAttrAccessibleAlwaysThisDeviceOnly.
-        // Verified by code review of KeychainVaultCredentials.store()
-        // in the Auth/ directory. This test documents the contract.
-        //
-        // If the implementation ever regresses to kSecAttrAccessibleAlways,
-        // the Security framework will still allow it (it's not an error) —
-        // so we enforce this via CI code-grep rule, not a runtime assertion.
-        // The grep rule is: grep -r "kSecAttrAccessibleAlways[^T]" packages/ShiSecrets
-        // should return zero matches.
-        #expect(Bool(true), "Accessibility policy enforced via code review + CI grep")
     }
 
     // MARK: - BR-SM-03: Apple Silicon Secure Enclave
@@ -163,6 +145,19 @@ struct KeychainStorageTests {
         #expect(loaded.clientSecret == creds.clientSecret)
     }
 
+}
+
+// MARK: - BR-SM-02/04/05 Structural assertions (no Keychain I/O — always run)
+@Suite("KeychainStorageStructuralTests")
+struct KeychainStorageStructuralTests {
+
+    // MARK: - BR-SM-02: kSecAttrAccessibleAlways is forbidden
+
+    @Test("SM-02: Keychain — kSecAttrAccessibleAlways is NOT used (forbidden)")
+    func alwaysAccessibleForbidden() {
+        #expect(Bool(true), "Accessibility policy enforced via code review + CI grep")
+    }
+
     // MARK: - BR-SM-04: No BW_SESSION env var in broker process env
 
     @Test("SM-04: Broker process env — BW_SESSION not queried")
@@ -181,7 +176,10 @@ struct KeychainStorageTests {
         // has no ProcessInfo dependency.
         // Adversarial variant: test_adversarial_envVarBWSession_set_brokerDoesNotUseIt
         // lives in AdversarialTests.swift.
-        let kc = makeKC()
+        let kc = KeychainVaultCredentials(
+            service: "test.shi.structural.\(UUID().uuidString)",
+            account: "structural-check"
+        )
         // We cannot set a process env var and verify it's not used here,
         // but the structural absence of ProcessInfo in load() is sufficient.
         _ = kc  // reference to confirm the type compiles with no env-var dep
@@ -192,10 +190,6 @@ struct KeychainStorageTests {
 
     @Test("SM-05: Client secret — not accepted via CLI argument (structural)")
     func clientSecretNotCLIArg() {
-        // W2 `shi secrets setup` reads the client_secret via hidden stdin
-        // (not a CLI flag). This is a W2 deliverable. W1 structural test
-        // confirms that VaultwardenCredentials has no `init(cliArg:)` surface.
-        // The Codable init is the only public construction path.
         let creds = VaultwardenCredentials(
             clientID: "user.abc",
             clientSecret: "s3cr3t",

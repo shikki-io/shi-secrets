@@ -181,8 +181,7 @@ public actor TokenMinter {
     /// Canonical JSON form of the claims, used as the Ed25519 signing
     /// input + verifier input.
     public static func canonicalize(_ claims: ShikkiSBT.Claims) throws -> Data {
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
+        let encoder = JSONEncoder.secretsISO8601
         encoder.outputFormatting = [.sortedKeys]
         return try encoder.encode(claims)
     }

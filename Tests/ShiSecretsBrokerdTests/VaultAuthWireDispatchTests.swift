@@ -10,6 +10,7 @@ import Darwin
 import Glibc
 #endif
 
+
 // VaultAuthWireDispatchTests - every broker method that touches the vault maps
 // a logged-out or locked vault to a named wire error with the remedy, and keeps
 // -32603 for real internal errors. Uses a fake BWClient: no Keychain, no network.
@@ -17,19 +18,25 @@ import Glibc
 /// BWClient whose every vault call throws the configured error.
 actor FailingBWClient: BWClient {
     struct Boom: Swift.Error {}
-    private let failure: any Swift.Error
+    private let failure: BWClientError
     private var epoch: UInt64 = 0
-    init(failure: any Swift.Error) { self.failure = failure }
-    func get(name: String) async throws -> [String: String] { throw failure }
-    func set(name: String, value: String) async throws { throw failure }
-    func delete(name: String) async throws { throw failure }
-    func list() async throws -> [String] { throw failure }
+    /// Any lower-level failure is mapped the way the real client maps it.
+    init(failure: any Swift.Error) { self.failure = BWClientError.wrapping(failure) }
+    func get(name: String) async throws(BWClientError) -> [String: String] { throw failure }
+    func set(name: String, value: String) async throws(BWClientError) { throw failure }
+    func delete(name: String) async throws(BWClientError) { throw failure }
+    func list() async throws(BWClientError) -> [String] { throw failure }
     func update(name: String, fields: [String: String]) async throws { throw failure }
     func invalidateSession() async { epoch &+= 1 }
     var isSessionValid: Bool { true }
     var sessionEpoch: UInt64 { epoch }
-    func unlock(masterPassword: String, email: String) async throws { throw failure }
+    func unlock(masterPassword: String, email: String) async throws(BWClientError) { throw failure }
     var isVaultUnlocked: Bool { false }
+    func lock() async throws(BWClientError) { throw failure }
+    func lockMemoryOnly() async throws(BWClientError) { throw failure }
+    func reEncryptLegacyPlaintext(dryRun: Bool) async throws(BWClientError) -> VaultReencryptResult { throw failure }
+    var lockReason: String? { nil }
+    var custodyBackend: String? { nil }
 }
 
 @Suite("VaultAuthWireDispatch")
