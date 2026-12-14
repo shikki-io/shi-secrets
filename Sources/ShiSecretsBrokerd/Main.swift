@@ -213,7 +213,6 @@ struct BrokerMain {
                 bw: prod
             )
             autoUnlocker = unlocker
-            BackgroundAutoUnlock.start(unlocker: unlocker, log: { log($0) })
             #endif
             bwClient = prod
             prodVaultClient = prodVault
@@ -415,6 +414,13 @@ struct BrokerMain {
         }
 
         log("shikki-secrets-brokerd ready — socket: \(socketPath)")
+
+        // After start(): an unlock that lands earlier is lost, because the daemon's
+        // start resets the vault client's session (measured: the log said unlocked
+        // while status said LOCKED, on every restart with no Touch ID to wait for).
+        if let autoUnlocker, !devArgs.enabled, !devArgs.dryRun {
+            BackgroundAutoUnlock.start(unlocker: autoUnlocker, log: { log($0) })
+        }
 
         var kernelClock: any KernelClock = SystemKernelClock()
         if devArgs.dryRun,
