@@ -11,6 +11,16 @@ Versioning is semantic with a `0.` major, so a **minor may break**: SwiftPM
 treats `0.y.z` the way it treats a major, and consumers declaring
 `from: "0.9.1"` do **not** pick up `0.10.0` automatically.
 
+## 0.12.2 — 2026-12-14
+
+### Fixed
+
+- **The vault is unlocked after a broker restart** (#87). The background auto-unlock
+  started before the daemon had started; with no Touch ID wait it finished at once and
+  the start reset the vault session, so the log said "unlocked from the Keychain master
+  password" while `hanko status` said LOCKED until a manual `hanko unlock`. The unlock
+  now starts once the socket is bound and the daemon is up.
+
 ## 0.12.1 — 2026-12-14
 
 ### Added
