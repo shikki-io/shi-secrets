@@ -71,6 +71,26 @@ public struct GitHubReadRequest: Codable, Sendable, Equatable {
         }
     }
 
+    /// The permissions every github-read token is narrowed to.
+    public static let permissions: [String: String] = ["contents": "read", "metadata": "read"]
+
+    /// GitHub expires an installation token this long after issue.
+    public static let tokenLifetimeSeconds = 3600
+
+    /// What `hanko issue github-read --dry-run` prints: the token this request would mint. Mints nothing.
+    public var dryRunSummary: String {
+        let repositoryList = repositories.map { $0.joined(separator: ", ") } ?? "all repositories of the installation"
+        let permissionList = Self.permissions.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" }.joined(separator: ", ")
+        return """
+        dry run: nothing is minted
+        org:          \(org.rawValue)
+        repositories: \(repositoryList)
+        permissions:  \(permissionList)
+        ttl:          \(Self.tokenLifetimeSeconds)s
+        agent scopes: \(scopeNames.joined(separator: ", "))
+        """
+    }
+
     private static let allRepositoriesName = "all-repositories"
 
     private static func isValidRepository(_ name: String) -> Bool {

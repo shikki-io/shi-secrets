@@ -106,9 +106,23 @@ struct ParityR1ToR8E2ETests {
         #expect(try daemon.log().contains("auto-unlock: unlocked from the Keychain master password"))
     }
 
+    @Test("R2b: by default a screen lock leaves the vault open, so a locked Mac keeps serving")
+    func r2bDefaultKeepsServing() async throws {
+        let daemon = try await start("parity-r2b", environment: storedPassword)
+        defer { daemon.stop() }
+        let client = daemon.client()
+        try await client.simulateDeviceLock()
+        try await Task.sleep(for: .seconds(2))
+        #expect(try await client.vaultStatus().locked == false)
+        #expect(try daemon.log().contains("lock_on_screen_lock = false"))
+    }
+
     @Test("R2: locks within 2 s of a screen lock, and unlocks again with the screen")
     func r2() async throws {
-        let daemon = try await start("parity-r2", environment: storedPassword)
+        let daemon = try await start("parity-r2", environment: storedPassword) { sandbox, _ in
+            try sandbox.writeSettings(lockOnScreenLock: true)
+            return [:]
+        }
         defer { daemon.stop() }
         let client = daemon.client()
         try await client.simulateDeviceLock()

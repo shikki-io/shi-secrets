@@ -33,16 +33,24 @@ public struct BrokerdSettings: Sendable, Equatable {
     /// `[rbac] mode`: `owner-ambient` (default) or `enforce`.
     public let rbacMode: RBACMode
 
+    /// `[vault] lock_on_screen_lock`: drop the vault key when the screen locks or
+    /// the Mac sleeps. `false` (default) keeps the broker serving while the
+    /// session is locked, for a Mac used as a server; the key is still gone when
+    /// the broker stops (logout, shutdown), since it lives in memory only.
+    public let lockOnScreenLock: Bool
+
     public init(
         scopeAllowlist: [String],
         vaultURL: URL?,
         rbacMode: RBACMode = .ownerAmbient,
-        requirePeerTeamID: String? = nil
+        requirePeerTeamID: String? = nil,
+        lockOnScreenLock: Bool = false
     ) {
         self.scopeAllowlist = scopeAllowlist
         self.vaultURL = vaultURL
         self.rbacMode = rbacMode
         self.requirePeerTeamID = requirePeerTeamID
+        self.lockOnScreenLock = lockOnScreenLock
     }
 
     /// The effective peer policy for this configuration, including the
@@ -164,6 +172,7 @@ public struct BrokerdSettings: Sendable, Equatable {
         var vaultURL: URL? = nil
         var rbacMode: RBACMode = .ownerAmbient
         var requirePeerTeamID: String? = nil
+        var lockOnScreenLock = false
 
         let lines = text.components(separatedBy: "\n")
         for rawLine in lines {
@@ -203,6 +212,13 @@ public struct BrokerdSettings: Sendable, Equatable {
                 // `PeerCodePolicy.resolve` already treats "" as off — kept nil
                 // here so the two spellings cannot diverge later.
                 requirePeerTeamID = stripped.isEmpty ? nil : stripped
+            } else if currentSection == "vault" && key == "lock_on_screen_lock" {
+                guard let flag = Bool(rawValue) else {
+                    throw BrokerdSettingsError.malformedTOML(
+                        reason: "[vault] lock_on_screen_lock must be true or false, got: \(rawValue)"
+                    )
+                }
+                lockOnScreenLock = flag
             } else if currentSection == nil && key == "vault_url" {
                 let stripped = stripQuotes(rawValue)
                 if !stripped.isEmpty, let url = URL(string: stripped) {
@@ -215,7 +231,8 @@ public struct BrokerdSettings: Sendable, Equatable {
             scopeAllowlist: scopeAllowlist,
             vaultURL: vaultURL,
             rbacMode: rbacMode,
-            requirePeerTeamID: requirePeerTeamID)
+            requirePeerTeamID: requirePeerTeamID,
+            lockOnScreenLock: lockOnScreenLock)
     }
 
     /// Parse a single-line TOML string array: `["foo", "bar", "baz"]`.

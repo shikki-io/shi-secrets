@@ -159,6 +159,7 @@ public actor DeviceLockObserver {
     private let source: any DeviceLockSignalSource
     private let bwClient: any BWClient
     private let autoUnlocker: VaultAutoUnlocker?
+    private let lockOnScreenLock: Bool
     private var isRunning = false
 
     /// `autoUnlocker` is the fallback when the custody restore leaves the
@@ -166,11 +167,13 @@ public actor DeviceLockObserver {
     public init(
         source: any DeviceLockSignalSource,
         bwClient: any BWClient,
-        autoUnlocker: VaultAutoUnlocker? = nil
+        autoUnlocker: VaultAutoUnlocker? = nil,
+        lockOnScreenLock: Bool = true
     ) {
         self.source   = source
         self.bwClient = bwClient
         self.autoUnlocker = autoUnlocker
+        self.lockOnScreenLock = lockOnScreenLock
     }
 
     /// Start observing. Idempotent.
@@ -200,6 +203,7 @@ public actor DeviceLockObserver {
     /// The custody store is preserved so device-unlock can restore the key
     /// without a master-password prompt.
     private func handleLock() async {
+        guard lockOnScreenLock else { return }
         do {
             try await bwClient.lockMemoryOnly()
         } catch {
