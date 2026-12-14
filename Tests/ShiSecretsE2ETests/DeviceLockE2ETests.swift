@@ -49,6 +49,7 @@ struct DeviceLockE2ETests {
         let binaryPath = try await VaultCustodyE2ETests.resolveBinary()
         let env = sandbox.brokerEnvironment(clientID: Self.fixtureClientID, clientSecret: Self.fixtureClientSecret, vaultPort: server.port, socketPath: socketPath)
 
+        try sandbox.writeSettings(lockOnScreenLock: true)
         let broker = try sandbox.launchBroker(binaryPath: binaryPath, socketPath: socketPath, environment: env)
         defer {
             broker.terminate()

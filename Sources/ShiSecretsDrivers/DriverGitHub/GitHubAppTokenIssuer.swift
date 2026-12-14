@@ -83,7 +83,7 @@ public struct GitHubAppTokenIssuer: GitHubTokenIssuing {
     }
 
     private struct TokenBody: Encodable {
-        let permissions = ["contents": "read", "metadata": "read"]
+        let permissions = GitHubReadRequest.permissions
         let repositories: [String]?
     }
 

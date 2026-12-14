@@ -2,6 +2,7 @@ import CoreKit
 import CoreKitTestSupport
 import Foundation
 import ShellKit
+import ShiSecretsKit
 
 /// BrokerSandbox — the one shared setup for every broker-process E2E test
 /// .
@@ -31,6 +32,19 @@ final class BrokerSandbox: Sendable {
     }
 
     var home: String { directory.path }
+
+    /// Writes `secrets-brokerd.toml` with the allowlist the E2E tests use and the screen-lock policy under test.
+    func writeSettings(lockOnScreenLock: Bool) throws {
+        let settings = SecretsPaths.settings(home: home)
+        try FileManager.default.createDirectory(at: settings.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try """
+        [scope]
+        allowlist = ["**"]
+
+        [vault]
+        lock_on_screen_lock = \(lockOnScreenLock)
+        """.write(to: settings, atomically: true, encoding: .utf8)
+    }
 
     var custodyFile: String { directory.appending(component: "vault.key").path }
 

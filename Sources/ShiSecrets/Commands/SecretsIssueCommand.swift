@@ -9,12 +9,16 @@ import ShiSecretsKit
 /// The CI contract is in `docs/ci-github-read.md`.
 public enum SecretsIssueCommand {
 
+    enum Flag: String {
+        case dryRun = "--dry-run"
+    }
+
     private static let kind = "github-read"
-    static let usage = "Usage: hanko issue github-read --org <org> (--repo <name> [--repo <name>]... | --all-repos)"
+    static let usage = "Usage: hanko issue github-read --org <org> (--repo <name> [--repo <name>]... | --all-repos) [--dry-run]"
 
     /// Parses the arguments; nil for anything the usage line does not allow.
     static func request(from args: [String]) throws(GitHubReadRequestError) -> GitHubReadRequest? {
-        var rest = args[...]
+        var rest = args.filter { $0 != Flag.dryRun.rawValue }[...]
         guard rest.popFirst() == kind else { return nil }
         var org: String?
         var repositories: [String] = []
@@ -42,6 +46,10 @@ public enum SecretsIssueCommand {
             guard let wanted = try request(from: args) else {
                 fputs(usage + "\n", stderr)
                 return 1
+            }
+            if args.contains(Flag.dryRun.rawValue) {
+                print(wanted.dryRunSummary)
+                return 0
             }
             let client = ProductionBrokerClient(socket: SocketConnection(socketPath: brokerSocket))
             print(try await client.issueGitHubReadToken(wanted).token)

@@ -397,8 +397,13 @@ struct BrokerMain {
             manualLockSource = nil
         }
         let lockObserver = DeviceLockObserver(
-            source: lockSignalSource, bwClient: bwClient, autoUnlocker: autoUnlocker
+            source: lockSignalSource, bwClient: bwClient, autoUnlocker: autoUnlocker,
+            lockOnScreenLock: brokerdSettings.lockOnScreenLock
         )
+        log("shikki-secrets-brokerd: vault lock_on_screen_lock = \(brokerdSettings.lockOnScreenLock) — "
+            + (brokerdSettings.lockOnScreenLock
+                ? "the vault key is dropped when the screen locks or the Mac sleeps"
+                : "the broker keeps serving while the screen is locked; the key is dropped when the broker stops"))
         await daemon.wireDeviceLock(lockObserver, simulationSource: manualLockSource)
 
         // ── 3. start() — preflight: socket bind + kernel job registration ─
