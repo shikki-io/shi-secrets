@@ -55,7 +55,7 @@ public enum VaultUnlockError: Error, CustomStringConvertible {
                 would have to be plaintext — which is the bug this replaces.
                 """
         case .locked:
-            return "vault is locked — run `shi secrets unlock` first"
+            return "vault is locked — run `hanko unlock` first"
         }
     }
 }

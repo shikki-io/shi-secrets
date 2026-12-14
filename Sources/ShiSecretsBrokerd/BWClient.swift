@@ -505,7 +505,7 @@ public actor ProductionBWClient: BWClient {
             try await vc.restoreFromCustody()
         } catch {
             await vc.setLockReason(
-                "stored key no longer decrypts — run `shi secrets unlock`"
+                "stored key no longer decrypts — run `hanko unlock`"
             )
         }
     }

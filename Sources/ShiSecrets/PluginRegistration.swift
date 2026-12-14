@@ -7,6 +7,7 @@
 // §3.5 of features/shi-secrets-uri-scheme-and-plugin-extraction-2026-05-31.md.
 
 import Foundation
+import ShiSecretsClient
 import ShiSecretsKit
 import ShikkiPluginAPI
 
@@ -32,6 +33,7 @@ public struct ShiSecretsPlugin: PluginCLISurface {
         "audit",
         "brokerd",
         "setup",
+        "unlock",
         "login",
         "logout",
         "status",
@@ -182,6 +184,8 @@ public struct ShiSecretsPlugin: PluginCLISurface {
             }
             return try await SecretsBrokerdCommand(action: action).run()
 
+        case "unlock":
+            return await runUnlock(args: args, socketPath: socketPath)
         case "login":
             return await runLogin(args: args)
         case "logout":
@@ -299,6 +303,36 @@ public struct ShiSecretsPlugin: PluginCLISurface {
             return 1
         }
         return await SecretsVaultReencryptCommand(apply: flags.contains("--apply"), json: flags.contains("--json")).run()
+    }
+
+    private static func runUnlock(args: [String], socketPath: String) async -> Int32 {
+        var email: String? = nil
+        var fromStdin = false
+        var i = 0
+        while i < args.count {
+            switch args[i] {
+            case "--email", "-e":
+                i += 1; if i < args.count { email = args[i] }
+            case "--password-stdin":
+                fromStdin = true
+            default:
+                fputs("Usage: hanko unlock [--email <email> [--password-stdin]]\n", stderr)
+                return args[i] == "--help" || args[i] == "-h" ? 0 : 1
+            }
+            i += 1
+        }
+        #if canImport(Security) && os(macOS)
+        let store: any MasterPasswordStore = SecItemMasterPasswordStore(gate: TouchIDGate())
+        #else
+        let store: any MasterPasswordStore = InMemoryMasterPasswordStore()
+        #endif
+        let client = ProductionBrokerClient(socket: SocketConnection(socketPath: socketPath))
+        return await SecretsUnlockCommand(
+            email: email,
+            fromStdin: fromStdin,
+            store: store,
+            unlock: { password, email in try await client.vaultUnlock(masterPassword: password, email: email) }
+        ).run()
     }
 
     private static func runSetupMasterPassword(args: [String]) async -> Int32 {

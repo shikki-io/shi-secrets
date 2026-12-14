@@ -69,7 +69,7 @@ struct VaultAuthClientTests {
     func lockedMaps() async throws {
         let e = try await listError(VaultAuthRequired.locked.wireError())
         #expect(e == .vaultAuthRequired(.locked))
-        #expect(e.vaultAuthRequired?.remedy == "shi secrets unlock")
+        #expect(e.vaultAuthRequired?.remedy == "hanko unlock")
     }
 
     @Test("not_logged_in wire error becomes vaultAuthRequired(.notLoggedIn)")

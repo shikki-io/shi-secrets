@@ -98,8 +98,8 @@ struct VaultAuthWireDispatchTests {
     func locked(method: String) async throws {
         let err = try await roundTrip(method, failure: VaultUnlockError.locked)
         #expect(err.code == WireErrorCode.vaultLocked)
-        #expect(err.message == "Vault is locked. Run: shi secrets unlock")
-        #expect(err.data == .object(["reason": .string("vault_locked"), "remedy": .string("shi secrets unlock")]))
+        #expect(err.message == "Vault is locked. Run: hanko unlock")
+        #expect(err.data == .object(["reason": .string("vault_locked"), "remedy": .string("hanko unlock")]))
     }
 
     @Test("logged-out vault: list/get/set/delete all answer not_logged_in with the unlock remedy",
@@ -107,8 +107,8 @@ struct VaultAuthWireDispatchTests {
     func loggedOut(method: String) async throws {
         let err = try await roundTrip(method, failure: VaultwardenClientError.notAuthenticated)
         #expect(err.code == WireErrorCode.notLoggedIn)
-        #expect(err.message.contains("Run: shi secrets unlock"))
-        #expect(err.data == .object(["reason": .string("not_logged_in"), "remedy": .string("shi secrets unlock")]))
+        #expect(err.message.contains("Run: hanko unlock"))
+        #expect(err.data == .object(["reason": .string("not_logged_in"), "remedy": .string("hanko unlock")]))
     }
 
     @Test("the operator's case: secret.list notAuthenticated is no longer -32603")
