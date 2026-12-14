@@ -213,7 +213,7 @@ struct BrokerMain {
                 bw: prod
             )
             autoUnlocker = unlocker
-            log("shikki-secrets-brokerd: \(await unlocker.unlockIfLocked().logLine)")
+            BackgroundAutoUnlock.start(unlocker: unlocker, log: { log($0) })
             #endif
             bwClient = prod
             prodVaultClient = prodVault
