@@ -11,6 +11,19 @@ Versioning is semantic with a `0.` major, so a **minor may break**: SwiftPM
 treats `0.y.z` the way it treats a major, and consumers declaring
 `from: "0.9.1"` do **not** pick up `0.10.0` automatically.
 
+## 0.12.1 — 2026-12-14
+
+### Added
+
+- **`[vault] lock_on_screen_lock`** (#85), default `false`. A screen lock or sleep no
+  longer drops the vault key, so a locked Mac keeps serving; the key still goes when
+  the broker stops (logout, shutdown), since it lives in memory only. The broker logs
+  the choice at startup. `true` restores the previous behaviour.
+- **`hanko issue github-read --dry-run`** (#85) prints the org, repositories,
+  permissions (`contents: read`, `metadata: read`), the 3600 s lifetime and the agent
+  scopes the token would need, and mints nothing. The permissions are now one constant
+  shared with the issuer.
+
 ## 0.12.0 — 2026-12-14
 
 A minor on a `0.` major, so it may break: **the master-password Keychain item changes
