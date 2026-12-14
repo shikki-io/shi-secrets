@@ -209,7 +209,7 @@ struct BrokerMain {
             await prod.restorePersistedKey()
             #if canImport(Security) && os(macOS)
             let unlocker = VaultAutoUnlocker(
-                store: SecItemMasterPasswordStore(gate: TouchIDGate()),
+                store: SecItemMasterPasswordStore(),
                 bw: prod
             )
             autoUnlocker = unlocker

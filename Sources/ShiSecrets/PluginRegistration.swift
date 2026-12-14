@@ -322,7 +322,7 @@ public struct ShiSecretsPlugin: PluginCLISurface {
             i += 1
         }
         #if canImport(Security) && os(macOS)
-        let store: any MasterPasswordStore = SecItemMasterPasswordStore(gate: TouchIDGate())
+        let store: any MasterPasswordStore = SecItemMasterPasswordStore()
         #else
         let store: any MasterPasswordStore = InMemoryMasterPasswordStore()
         #endif
@@ -356,7 +356,9 @@ public struct ShiSecretsPlugin: PluginCLISurface {
             return 1
         }
         #if canImport(Security) && os(macOS)
-        let store: any MasterPasswordStore = SecItemMasterPasswordStore(gate: TouchIDGate())
+        let store: any MasterPasswordStore = SecItemMasterPasswordStore(
+            trustedApplicationPaths: MasterPasswordReaders.paths()
+        )
         #else
         fputs("ERROR: the Keychain master password is macOS only.\n", stderr)
         return 1
