@@ -72,25 +72,32 @@ public actor InMemoryMasterPasswordStore: MasterPasswordStore {
 #if canImport(Security) && (os(macOS) || os(iOS))
 import Security
 
-/// The master password in the login Keychain.
+/// The master password in the login Keychain, readable with no prompt by the
+/// binaries named when it was written.
 ///
-/// - `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`: readable only while the Mac
-///   is unlocked, never backed up, never synced.
+/// - `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`: not backed up, not
+///   synced, and readable once the Mac has been unlocked once after boot, also
+///   while the screen is locked (the Mac as a server).
+/// - A `SecAccess` lists the trusted applications (the broker, hanko). The
+///   login Keychain then hands the item to them without the "allow access"
+///   prompt, which would block an unattended broker, and asks for any other
+///   binary. That ACL is the guard: the trust boundary is the logged-in
+///   session plus the code identity of the reader, and no Touch ID is asked.
 /// - Not the data-protection Keychain, so it needs no `keychain-access-groups`
-///   entitlement and works for an unsigned daemon.
-/// - Every read is preceded by a `BiometricGate` check. The gate is an app-level
-///   Touch ID check, not an OS access-control flag, because a bare LaunchAgent
-///   binary cannot create `biometryCurrentSet` items (errSecMissingEntitlement,
-///   see KeychainVaultCredentials).
+///   entitlement and works for a signed daemon without a provisioning profile.
+/// - An optional `BiometricGate` still runs before a read, for callers that
+///   want a finger; the broker passes none.
 public struct SecItemMasterPasswordStore: MasterPasswordStore {
 
     public static let service = KeychainVaultCredentials.service
     public static let account = "master-password"
 
-    private let gate: any BiometricGate
+    private let gate: (any BiometricGate)?
+    private let trustedApplicationPaths: [String]
 
-    public init(gate: any BiometricGate) {
+    public init(gate: (any BiometricGate)? = nil, trustedApplicationPaths: [String] = []) {
         self.gate = gate
+        self.trustedApplicationPaths = trustedApplicationPaths
     }
 
     private var baseQuery: [CFString: Any] {
@@ -98,6 +105,14 @@ public struct SecItemMasterPasswordStore: MasterPasswordStore {
             kSecClass: kSecClassGenericPassword,
             kSecAttrService: Self.service,
             kSecAttrAccount: Self.account,
+        ]
+    }
+
+    /// The attributes a new item is written with.
+    var writeAttributes: [CFString: Any] {
+        [
+            kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+            kSecAttrLabel: "shikki vault master password",
         ]
     }
 
@@ -109,7 +124,7 @@ public struct SecItemMasterPasswordStore: MasterPasswordStore {
         let status = SecItemCopyMatching(query as CFDictionary, &result)
         switch status {
         case errSecSuccess:
-            try await gate.authenticate(reason: "Unlock the shikki vault")
+            if let gate { try await gate.authenticate(reason: "Unlock the shikki vault") }
             guard let data = result as? Data,
                   let entry = try? JSONDecoder.secrets.decode(MasterPasswordEntry.self, from: data)
             else { throw MasterPasswordStoreError.malformed }
@@ -131,14 +146,36 @@ public struct SecItemMasterPasswordStore: MasterPasswordStore {
         SecItemDelete(baseQuery as CFDictionary)
         var query = baseQuery
         query[kSecValueData] = data
-        query[kSecAttrAccessible] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-        query[kSecAttrLabel] = "shikki vault master password"
+        for (key, value) in writeAttributes { query[key] = value }
+        if !trustedApplicationPaths.isEmpty {
+            query[kSecAttrAccess] = try trustedAccess()
+        }
         let status = SecItemAdd(query as CFDictionary, nil)
         guard status == errSecSuccess else { throw MasterPasswordStoreError.osError(status: status) }
     }
 
     public func delete() async {
         SecItemDelete(baseQuery as CFDictionary)
+    }
+
+    /// `SecAccess` and `SecTrustedApplication` are the only way to name the
+    /// readers of a login-Keychain item; Apple deprecated them without a
+    /// file-Keychain replacement, so the warnings are contained here.
+    @available(macOS, deprecated: 10.10)
+    private func trustedAccess() throws(MasterPasswordStoreError) -> SecAccess {
+        var applications: [SecTrustedApplication] = []
+        for path in trustedApplicationPaths {
+            var application: SecTrustedApplication?
+            let status = SecTrustedApplicationCreateFromPath(path, &application)
+            guard status == errSecSuccess, let application else {
+                throw MasterPasswordStoreError.osError(status: status)
+            }
+            applications.append(application)
+        }
+        var access: SecAccess?
+        let status = SecAccessCreate("shikki vault master password" as CFString, applications as CFArray, &access)
+        guard status == errSecSuccess, let access else { throw MasterPasswordStoreError.osError(status: status) }
+        return access
     }
 }
 #endif
@@ -166,3 +203,17 @@ public struct TouchIDGate: BiometricGate {
     }
 }
 #endif
+
+/// The binaries that read the master password without a prompt.
+public enum MasterPasswordReaders {
+
+    public static let brokerBinary = "shikki-secrets-brokerd"
+    public static let hankoBinary = "hanko"
+
+    /// Only binaries that exist: the Keychain refuses a trusted application it cannot open.
+    public static func paths(home: String = BrokerHome.path()) -> [String] {
+        [brokerBinary, hankoBinary]
+            .map { SecretsPaths.installedBinary($0, home: home).path }
+            .filter { FileManager.default.fileExists(atPath: $0) }
+    }
+}
