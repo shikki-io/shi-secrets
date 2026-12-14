@@ -11,6 +11,24 @@ Versioning is semantic with a `0.` major, so a **minor may break**: SwiftPM
 treats `0.y.z` the way it treats a major, and consumers declaring
 `from: "0.9.1"` do **not** pick up `0.10.0` automatically.
 
+## 0.11.3 — 2026-12-14
+
+### Added
+
+- **`hanko unlock`** (#81). The locked-vault errors said `Run: shi secrets unlock`, a
+  verb neither the installed `shi` nor `hanko` had. `hanko unlock` unlocks from the
+  master password saved in the Keychain; with `--email` it asks for the password with
+  no echo, or reads stdin with `--password-stdin`. The error remedies now name
+  `hanko unlock`.
+
+### Fixed
+
+- **The broker binds its socket before the Keychain auto-unlock** (#82). The unlock
+  waited for Touch ID inline, so a restart left the broker with no socket until a
+  finger touched the sensor. It now runs in the background: calls answer "vault
+  locked" meanwhile, the log says it is waiting for user presence after 3 s and still
+  waiting after 120 s, and a late answer still unlocks.
+
 ## 0.11.2 — 2026-12-14
 
 ### Changed
