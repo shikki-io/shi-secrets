@@ -11,6 +11,22 @@ Versioning is semantic with a `0.` major, so a **minor may break**: SwiftPM
 treats `0.y.z` the way it treats a major, and consumers declaring
 `from: "0.9.1"` do **not** pick up `0.10.0` automatically.
 
+## 0.12.0 — 2026-12-14
+
+A minor on a `0.` major, so it may break: **the master-password Keychain item changes
+class and ACL**, so an item stored by 0.11.x must be stored again (see Changed).
+Consumers declaring `from: "0.11.3"` do not pick it up automatically.
+
+### Changed
+
+- **The master password is readable unattended, bound to the signed broker** (#83). It
+  is written `AfterFirstUnlockThisDeviceOnly` (it was `WhenUnlocked`, which fails while
+  the screen is locked) with an ACL naming the installed broker and `hanko` as trusted
+  applications. The broker's auto-unlock and `hanko unlock` no longer ask for Touch ID;
+  `SecItemMasterPasswordStore(gate:)` takes an optional gate and a list of trusted
+  application paths. An item written by 0.11.x keeps the old class and ACL: run
+  `hanko setup master-password --email <email>` once.
+
 ## 0.11.3 — 2026-12-14
 
 ### Added
