@@ -11,6 +11,31 @@ Versioning is semantic with a `0.` major, so a **minor may break**: SwiftPM
 treats `0.y.z` the way it treats a major, and consumers declaring
 `from: "0.9.1"` do **not** pick up `0.10.0` automatically.
 
+## 0.13.0 — 2026-12-15
+
+A minor on a `0.` major, so it may break: **`ShiSecretURI.namespace` is now optional**
+and **the SwiftMCP and CoreKit floors rise** (see Changed). Consumers declaring
+`from: "0.12.2"` do not pick it up automatically.
+
+### Added
+
+- **A bare name is a secret reference** (#89). `hanko set ci-woodpecker-agent-secret
+  --stdin` failed with "Unsupported URI scheme", while `shi secrets` and deploy.sh use
+  bare names. `ShiSecretURI.parse` now takes `shi-secret://<ns>/<key>`, the same without
+  the scheme (`backup/restic-nuc-dev`), and a name-only reference with no namespace
+  (`ci-token`, `idmsa.apple.com`). A string starting with `-` is never a name.
+- **`<verb> --help`** for `get`, `set`, `delete`, `to-env` and `rotate` prints usage and
+  exits 0 instead of parsing the flag as a reference.
+
+### Changed
+
+- **`ShiSecretURI.namespace` is `String?`** (#89); `qualifiedKey` is the bare name when it
+  is nil, so broker lookups are unchanged. `shi-secret://name` with no slash used to be an
+  error and is now a name-only reference. The in-process `ShiSecretResolver` rejects and
+  audits a reference with no namespace.
+- **SwiftMCP floor `0.5.0` to `0.8.0`, CoreKit floor `0.9.2` to `0.19.0`** (#90).
+  SwiftMCP 0.8.0 deleted its own `JSONValue`; `HankoMCPKit` uses CoreKit's.
+
 ## 0.12.2 — 2026-12-14
 
 ### Fixed
