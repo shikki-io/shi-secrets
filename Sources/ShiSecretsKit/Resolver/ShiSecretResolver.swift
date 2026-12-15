@@ -101,8 +101,18 @@ public actor ShiSecretResolver {
         }
 
         // 2. ACL.
+        guard let namespace = uri.namespace else {
+            try await auditLog.record(.init(
+                kind: .rejected,
+                uri: uri,
+                caller: caller.id,
+                timestamp: clock(),
+                note: "no namespace to check"
+            ))
+            throw ACLDeniedError(caller: caller.id, namespace: uri.key)
+        }
         do {
-            try await acl.check(caller: caller, namespace: uri.namespace)
+            try await acl.check(caller: caller, namespace: namespace)
         } catch {
             // Audit the rejection (fail-closed propagates if audit also fails).
             try await auditLog.record(.init(
@@ -112,7 +122,7 @@ public actor ShiSecretResolver {
                 timestamp: clock(),
                 note: "ACL denied"
             ))
-            throw ACLDeniedError(caller: caller.id, namespace: uri.namespace)
+            throw ACLDeniedError(caller: caller.id, namespace: namespace)
         }
 
         // 3. Broker.
