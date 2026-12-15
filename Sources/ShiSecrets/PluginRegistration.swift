@@ -44,6 +44,11 @@ public struct ShiSecretsPlugin: PluginCLISurface {
         let socketPath = SecretsEnvKey.value(.brokerSocket)
             ?? BrokerSocketPath.resolve()
 
+        if let usage = VerbUsage.requested(subVerb: subVerb, args: args) {
+            print(usage)
+            return 0
+        }
+
         switch subVerb {
         case "list":
             var ns: String? = nil

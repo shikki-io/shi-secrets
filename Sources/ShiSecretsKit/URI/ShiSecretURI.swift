@@ -5,12 +5,15 @@ import Foundation
 // BR-SSEC-01: canonical scheme is `shi-secret://<namespace>/<key>`.
 //   - namespace: single-level (no nested slashes), non-empty
 //   - key: non-empty
+//   - A bare name (no `://`) is the same reference without the scheme:
+//     `backup/restic` is `shi-secret://backup/restic`, and a name with no
+//     slash (`ci-token`) is a name-only reference with no namespace.
 //   - Any other scheme is rejected; `vault://` yields an explicit
 //     migration hint per [[secret-refs-via-shi-secrets-broker-not-vault-uri]].
 //
 // W1 of features/shi-secrets-uri-scheme-and-plugin-extraction-2026-05-31.md.
 
-/// A validated `shi-secret://<namespace>/<key>` URI.
+/// A validated `shi-secret://<namespace>/<key>` URI, or a name-only `shi-secret://<name>`.
 public struct ShiSecretURI: Sendable, Equatable, Hashable, CustomStringConvertible {
 
     // MARK: - Errors
@@ -51,8 +54,8 @@ public struct ShiSecretURI: Sendable, Equatable, Hashable, CustomStringConvertib
 
     // MARK: - Properties
 
-    /// The namespace segment, e.g. `obyw`.
-    public let namespace: String
+    /// The namespace segment, e.g. `obyw`; nil for a name-only reference.
+    public let namespace: String?
 
     /// The key segment, e.g. `pb-admin`.
     public let key: String
@@ -60,10 +63,10 @@ public struct ShiSecretURI: Sendable, Equatable, Hashable, CustomStringConvertib
     // MARK: - Derived
 
     /// Full URI string, e.g. `shi-secret://obyw/pb-admin`.
-    public var description: String { "shi-secret://\(namespace)/\(key)" }
+    public var description: String { "shi-secret://\(qualifiedKey)" }
 
     /// Qualified key in `<namespace>/<key>` form, suitable for backend lookup.
-    public var qualifiedKey: String { "\(namespace)/\(key)" }
+    public var qualifiedKey: String { namespace.map { "\($0)/\(key)" } ?? key }
 
     // MARK: - Parsing
 
@@ -76,26 +79,22 @@ public struct ShiSecretURI: Sendable, Equatable, Hashable, CustomStringConvertib
             throw ParseError.legacyVaultScheme(original: raw)
         }
 
-        // Ensure the scheme is exactly `shi-secret`.
-        guard raw.hasPrefix("shi-secret://") else {
-            let scheme: String
-            if let colonRange = raw.range(of: "://") {
-                scheme = String(raw[raw.startIndex..<colonRange.lowerBound])
-            } else {
-                scheme = raw
+        let rest: String
+        if raw.contains("://") {
+            guard raw.hasPrefix(Self.scheme) else {
+                let scheme = raw.range(of: "://").map { String(raw[raw.startIndex..<$0.lowerBound]) } ?? raw
+                throw ParseError.unsupportedScheme(scheme: scheme)
             }
-            throw ParseError.unsupportedScheme(scheme: scheme)
+            rest = String(raw.dropFirst(Self.scheme.count))
+        } else {
+            guard !raw.hasPrefix("-") else { throw ParseError.malformedURI(raw: raw) }
+            rest = raw
         }
 
-        // Strip the scheme prefix to get `<namespace>/<key>`.
-        let rest = String(raw.dropFirst("shi-secret://".count))
+        if rest.isEmpty { throw ParseError.emptyNamespace }
 
-        // Require exactly one slash separating namespace from key.
         guard let slashIdx = rest.firstIndex(of: "/") else {
-            if rest.isEmpty {
-                throw ParseError.emptyNamespace
-            }
-            throw ParseError.emptyKey
+            return ShiSecretURI(namespace: nil, key: rest)
         }
 
         let namespace = String(rest[rest.startIndex..<slashIdx])
@@ -117,7 +116,9 @@ public struct ShiSecretURI: Sendable, Equatable, Hashable, CustomStringConvertib
 
     // MARK: - Private init
 
-    private init(namespace: String, key: String) {
+    private static let scheme = "shi-secret://"
+
+    private init(namespace: String?, key: String) {
         self.namespace = namespace
         self.key = key
     }
