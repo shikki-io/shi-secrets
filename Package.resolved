@@ -1,5 +1,5 @@
 {
-  "originHash" : "59ea406e0796d32f9dc480e32fe4de8b8a8251129381305fe2f412fe73e23397",
+  "originHash" : "79093c0e23f329ece7a728aa79965aae378073ad236368fcf7f7a952a3479a85",
   "pins" : [
     {
       "identity" : "async-http-client",
@@ -31,7 +31,7 @@
     {
       "identity" : "corekit",
       "kind" : "remoteSourceControl",
-      "location" : "https://github.com/FJ-Studios/CoreKit.git",
+      "location" : "https://github.com/obyw-one/CoreKit.git",
       "state" : {
         "revision" : "a481cf5535cea104f9bbda27aa487bd91dfeba98",
         "version" : "0.20.0"
@@ -285,8 +285,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/obyw-one/SwiftMCP.git",
       "state" : {
-        "revision" : "f88dc89cb0fb39775a766d2390a790ae04372f99",
-        "version" : "0.7.0"
+        "revision" : "6e46481167294b3786aef2efbe1b219bbe63faf0",
+        "version" : "0.8.0"
       }
     },
     {

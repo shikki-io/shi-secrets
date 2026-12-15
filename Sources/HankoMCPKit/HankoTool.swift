@@ -1,3 +1,4 @@
+import enum CoreKit.JSONValue
 import Foundation
 import ShiSecretsClient
 import ShiSecretsKit
@@ -24,9 +25,9 @@ protocol HankoTool: MCPTool {
 extension HankoTool {
     static var name: String { toolName.rawValue }
     static var description: String { toolName.summary }
-    static var inputSchema: SwiftMCPCore.JSONValue { ToolInputSchema(toolName.arguments).published }
+    static var inputSchema: JSONValue { ToolInputSchema(toolName.arguments).published }
 
-    func handle(_ params: SwiftMCPCore.JSONValue?, context: MCPContext) async throws -> SwiftMCPCore.JSONValue {
+    func handle(_ params: JSONValue?, context: MCPContext) async throws -> JSONValue {
         guard access.hasAgentToken else {
             return ToolResultBuilder.error("refused: set \(SecretsEnvKey.agentToken.rawValue) to a scoped agent token")
         }
@@ -39,7 +40,7 @@ extension HankoTool {
         }
     }
 
-    private func decodeArguments(_ params: SwiftMCPCore.JSONValue?) throws -> Arguments {
+    private func decodeArguments(_ params: JSONValue?) throws -> Arguments {
         let given = try params.map { try JSONEncoder.mcp.encode($0) } ?? Data("{}".utf8)
         return try JSONDecoder.mcp.decode(Arguments.self, from: given)
     }
