@@ -15,3 +15,6 @@ DerivedData/
 .kagami/*.db-wal
 .kagami/*.db-shm
 .kagami/*.write-lock
+
+# TestScratch (CoreKitTestSupport): every test writes its scratch tree under <package>/.tests, never tracked.
+.tests/
