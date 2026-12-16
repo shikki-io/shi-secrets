@@ -40,9 +40,7 @@ public struct ShiSecretsPlugin: PluginCLISurface {
     ]
 
     /// Dispatch entry-point called by shikki-cli for `shi secrets <subVerb> [args...]`.
-    ///
-    /// The plugin's one ``PluginOutput`` is built here, from this invocation's own arguments, and handed to
-    /// whatever writes. It is the only place in the plugin that may decide what the output value is.
+    /// The one ``PluginOutput`` is built here from this invocation's arguments.
     public static func execute(subVerb: String, args: [String]) async throws -> Int32 {
         let socketPath = SecretsEnvKey.value(.brokerSocket)
             ?? BrokerSocketPath.resolve()
@@ -243,9 +241,7 @@ public struct ShiSecretsPlugin: PluginCLISurface {
     // MARK: - setup vault-credentials helper
 
     /// `shi secrets setup vault-credentials`: the flags, then the command.
-    ///
-    /// The usage document is a value rather than a print, so the same text can be the answer when `--help` asked
-    /// for it and commentary when a bad invocation forced it out; the two streams never carry it at once.
+    /// The usage is a value: the answer to `--help`, commentary after a bad invocation.
     private static func runSetupVaultCredentials(args: [String], output: PluginOutput) async throws -> Int32 {
         var clientID: String? = nil
         var serverURL: String? = nil
@@ -470,9 +466,7 @@ public struct ShiSecretsPlugin: PluginCLISurface {
     // MARK: - login / logout helpers
 
     /// `shi secrets login`: bootstraps the canonical launchd plist.
-    ///
-    /// The command's own message is the answer when it succeeded and commentary when it did not, which is the
-    /// stream split the single `fputs` that chose between `stdout` and `stderr` used to make by hand.
+    /// The message is the answer on success and commentary on failure.
     private static func runLogin(args: [String], output: PluginOutput) async throws -> Int32 {
         if args.contains("--help") || args.contains("-h") {
             try output.result(loginUsage)
@@ -539,11 +533,7 @@ public struct ShiSecretsPlugin: PluginCLISurface {
     // MARK: - status
 
     /// `shi secrets status`: one line of vault-system health, or its JSON form.
-    ///
-    /// The form comes from the resolved output rather than from a second reading of `--json`, so the verb cannot
-    /// disagree with the value built at the entry point about what it was asked for. The rendering is still the
-    /// command's own: folding ``StatusSnapshot`` into an `OutputPresentable` changes the JSON its consumers
-    /// already parse, and that belongs with the wave that re-pins those consumers.
+    /// The form comes from the resolved output; the rendering stays the command's own.
     private static func runStatus(args: [String], output: PluginOutput) throws -> Int32 {
         if args.contains("--help") || args.contains("-h") {
             try output.result(statusUsage)

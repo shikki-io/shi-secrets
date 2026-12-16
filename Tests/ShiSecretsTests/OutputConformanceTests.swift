@@ -8,25 +8,15 @@ import Testing
 
 // MARK: - OutputConformanceTests
 
-/// T-PO-10 — the conformance ratchet: raw output sites in the plugin's sources can only fall.
-///
-/// The count is taken with `StdioServerRatchet`, the instrument shipped by shikki-plugin-api, rather than with a
-/// second scanner written here: one code path measures and enforces, so a site this plugin stops counting cannot
-/// be a site the fleet still counts. The ratchet strips comments and string contents before matching, so prose
-/// that mentions `print(` is not a site and a help text that spells `fputs` is not one either.
-///
-/// A CLI plugin differs from a stdio server in what the two streams mean, not in how they are found: stdout is a
-/// legitimate destination for an answer here, so both streams are one shrink-only population and neither is
-/// zero-tolerance. The pin is per target, because a new target arriving unpinned must be a decision somebody
-/// takes rather than a silent exemption.
+/// The conformance ratchet: raw output sites in the plugin's sources can only fall.
+/// Counted with the plugin API's `StdioServerRatchet`, so one scanner measures and enforces.
 @Suite("Output conformance")
 struct OutputConformanceTests {
 
     // MARK: - The ratchet
 
-    /// The most raw output sites each target may still hold. Every number is a measurement, and the only legal
-    /// direction is down; the suite fails both when a count rises above its pin and when a pin sits above the
-    /// real count, so a conversion that lands is a conversion the pin records.
+    /// The most raw output sites each target may still hold; every number is a measurement.
+    /// The suite fails when a count rises above its pin and when a pin sits above the real count.
     static let baseline: [String: Int] = [
         "AdminKeyCeremony": 6,
         "ShiSecrets": 85,
