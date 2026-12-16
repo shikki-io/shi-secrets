@@ -133,3 +133,15 @@ type_patterns = ["PeerCodePolicyResolutionTests", "PeerCodeRequirementTests", "P
 test_file_patterns = ["**/Tests/ShiSecretsBrokerdTests/PeerCodeIdentityTests.swift"]
 timeout_seconds = 300
 description = "enterprise-safety-hardening c4e9a1f7 W3 (BR-H-04): the broker binds its peer check to the caller's team id — a mismatching team is refused, observe mode admits the same peer. Run: kagami test --scope ShiSecretsPeerCodeIdentity --strict"
+
+[[scopes]]
+name = "OutputConformance"
+language = "swift"
+test_target_name = "ShiSecretsTests"
+package_path = "."
+source_paths = ["Tests/ShiSecretsTests/"]
+test_file_patterns = ["**/Tests/ShiSecretsTests/OutputConformanceTests.swift"]
+type_patterns = ["OutputConformanceTests"]
+expected_test_min = 9
+timeout_seconds = 600
+description = "T-PO-10 — the plugin's raw-output ratchet and the PluginOutput seam it is built on."
