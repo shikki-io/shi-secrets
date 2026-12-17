@@ -40,12 +40,14 @@ public struct ShiSecretsPlugin: PluginCLISurface {
     ]
 
     /// Dispatch entry-point called by shikki-cli for `shi secrets <subVerb> [args...]`.
+    /// The one ``PluginOutput`` is built here from this invocation's arguments.
     public static func execute(subVerb: String, args: [String]) async throws -> Int32 {
         let socketPath = SecretsEnvKey.value(.brokerSocket)
             ?? BrokerSocketPath.resolve()
+        let output = PluginOutput.shiSecrets(arguments: args)
 
         if let usage = VerbUsage.requested(subVerb: subVerb, args: args) {
-            print(usage)
+            try output.result(usage)
             return 0
         }
 
@@ -68,7 +70,7 @@ public struct ShiSecretsPlugin: PluginCLISurface {
 
         case "get":
             guard let uri = args.first(where: { $0 != SecretGetFlag.checkExists.rawValue }) else {
-                fputs("Usage: shi secrets get <uri> [--ephemeral] [--value] [--json] [--check-exists]\n", stderr)
+                output.diagnostic("Usage: shi secrets get <uri> [--ephemeral] [--value] [--json] [--check-exists]")
                 return 1
             }
             let ephemeral = args.contains("--ephemeral")
@@ -86,7 +88,7 @@ public struct ShiSecretsPlugin: PluginCLISurface {
             do {
                 command = try SecretsSetCommand.parse(args: args)
             } catch {
-                fputs("ERROR: \(error)\nUsage: shi secrets set <uri>=<value> | <uri> --stdin | <uri> --from-file PATH [--json]\n", stderr)
+                output.diagnostic("ERROR: \(error)\nUsage: shi secrets set <uri>=<value> | <uri> --stdin | <uri> --from-file PATH [--json]")
                 return 1
             }
             return try await command.run(brokerSocket: socketPath)
@@ -103,7 +105,7 @@ public struct ShiSecretsPlugin: PluginCLISurface {
 
         case "delete":
             guard let uri = args.first else {
-                fputs("Usage: shi secrets delete <uri>\n", stderr)
+                output.diagnostic("Usage: shi secrets delete <uri>")
                 return 1
             }
             return try await SecretsDeleteCommand(uri: uri).run(brokerSocket: socketPath)
@@ -135,7 +137,7 @@ public struct ShiSecretsPlugin: PluginCLISurface {
 
         case "rotate":
             guard let uri = args.first else {
-                fputs("Usage: shi secrets rotate <uri> [--json]\n", stderr)
+                output.diagnostic("Usage: shi secrets rotate <uri> [--json]")
                 return 1
             }
             let jsonFlag = args.contains("--json")
@@ -143,7 +145,7 @@ public struct ShiSecretsPlugin: PluginCLISurface {
 
         case "blast-radius":
             guard let token = args.first else {
-                fputs("Usage: shi secrets blast-radius <token> [--json]\n", stderr)
+                output.diagnostic("Usage: shi secrets blast-radius <token> [--json]")
                 return 1
             }
             let jsonFlag = args.contains("--json")
@@ -184,63 +186,63 @@ public struct ShiSecretsPlugin: PluginCLISurface {
             // ~/.shikki/bin/shikki-secrets-brokerd. If it exists, use launchctl
             // to load the plist. If missing, surface a clear reinstall hint.
             guard let action = args.first else {
-                fputs("Usage: shi secrets brokerd <start|stop|status>\n", stderr)
+                output.diagnostic("Usage: shi secrets brokerd <start|stop|status>")
                 return 1
             }
             return try await SecretsBrokerdCommand(action: action).run()
 
         case "unlock":
-            return await runUnlock(args: args, socketPath: socketPath)
+            return await runUnlock(args: args, socketPath: socketPath, output: output)
         case "login":
-            return await runLogin(args: args)
+            return try await runLogin(args: args, output: output)
         case "logout":
-            return runLogout(args: args)
+            return try runLogout(args: args, output: output)
         case "status":
-            return runStatus(args: args)
+            return try runStatus(args: args, output: output)
 
         case "vault":
-            return await runVault(args: args)
+            return await runVault(args: args, output: output)
 
         case "setup":
             // `shi secrets setup wizard [flags]`            — W6 one-click bootstrap
             // `shi secrets setup vault-credentials [flags]` — W3.1 seed-only verb
             // `shi secrets setup install` — install launchd plist (referenced in error messages)
             guard let subAction = args.first else {
-                fputs("Usage: shi secrets setup <wizard|vault-credentials|master-password|install> [flags]\n", stderr)
+                output.diagnostic("Usage: shi secrets setup <wizard|vault-credentials|master-password|install> [flags]")
                 return 1
             }
             switch subAction {
             case "wizard":
-                return await runSetupWizard(args: Array(args.dropFirst()))
+                return try await runSetupWizard(args: Array(args.dropFirst()), output: output)
             case "vault-credentials":
-                return await runSetupVaultCredentials(args: Array(args.dropFirst()))
+                return try await runSetupVaultCredentials(args: Array(args.dropFirst()), output: output)
             case "master-password":
-                return await runSetupMasterPassword(args: Array(args.dropFirst()))
+                return try await runSetupMasterPassword(args: Array(args.dropFirst()), output: output)
             case "install":
-                fputs(
+                output.diagnostic(
                     """
                     shi secrets setup install: superseded by `shi secrets setup wizard`.
                     The wizard handles plist bootstrap + Keychain seed + socket-wait + smoke
                     end-to-end. Re-run as: shi secrets setup wizard
-                    """,
-                    stderr
+                    """
                 )
                 return 1
             default:
-                fputs("Unknown setup sub-action: \(subAction). Try: wizard, vault-credentials, master-password, install\n", stderr)
+                output.diagnostic("Unknown setup sub-action: \(subAction). Try: wizard, vault-credentials, master-password, install")
                 return 1
             }
 
         default:
-            fputs("Unknown secrets sub-verb: \(subVerb). Try: \(subVerbs.joined(separator: ", "))\n", stderr)
+            output.diagnostic("Unknown secrets sub-verb: \(subVerb). Try: \(subVerbs.joined(separator: ", "))")
             return 1
         }
     }
 
     // MARK: - setup vault-credentials helper
 
-    private static func runSetupVaultCredentials(args: [String]) async -> Int32 {
-        // Parse flags manually (no ArgumentParser dep in ShiSecrets target).
+    /// `shi secrets setup vault-credentials`: the flags, then the command.
+    /// The usage is a value: the answer to `--help`, commentary after a bad invocation.
+    private static func runSetupVaultCredentials(args: [String], output: PluginOutput) async throws -> Int32 {
         var clientID: String? = nil
         var serverURL: String? = nil
         var clientSecretArg: String? = nil
@@ -261,24 +263,24 @@ public struct ShiSecretsPlugin: PluginCLISurface {
             case "--no-verify":
                 noVerify = true
             case "--help", "-h":
-                printSetupVaultCredentialsHelp()
+                try output.result(setupVaultCredentialsUsage)
                 return 0
             default:
-                fputs("Unknown flag: \(args[i])\n", stderr)
-                printSetupVaultCredentialsHelp()
+                output.diagnostic("Unknown flag: \(args[i])")
+                output.diagnostic(setupVaultCredentialsUsage)
                 return 1
             }
             i += 1
         }
 
         guard let resolvedClientID = clientID, !resolvedClientID.isEmpty else {
-            fputs("ERROR: --client-id is required.\n", stderr)
-            printSetupVaultCredentialsHelp()
+            output.diagnostic("ERROR: --client-id is required.")
+            output.diagnostic(setupVaultCredentialsUsage)
             return 1
         }
         guard let resolvedServerURL = serverURL, !resolvedServerURL.isEmpty else {
-            fputs("ERROR: --server-url is required.\n", stderr)
-            printSetupVaultCredentialsHelp()
+            output.diagnostic("ERROR: --server-url is required.")
+            output.diagnostic(setupVaultCredentialsUsage)
             return 1
         }
 
@@ -293,24 +295,24 @@ public struct ShiSecretsPlugin: PluginCLISurface {
     }
 
     /// `shi secrets vault reencrypt [--apply] [--json]`: dry run unless `--apply`.
-    private static func runVault(args: [String]) async -> Int32 {
+    private static func runVault(args: [String], output: PluginOutput) async -> Int32 {
         let rest = Array(args.dropFirst())
         if rest.first == "audit", Set(rest.dropFirst()).isSubset(of: ["--json"]) {
             return await SecretsVaultAuditCommand(json: rest.contains("--json")).run()
         }
         guard rest.first == "reencrypt" else {
-            fputs("Usage: shi secrets vault <audit [--json] | reencrypt [--apply] [--json]>\n", stderr)
+            output.diagnostic("Usage: shi secrets vault <audit [--json] | reencrypt [--apply] [--json]>")
             return rest.first == "--help" || rest.first == "-h" ? 0 : 1
         }
         let flags = Set(rest.dropFirst())
         guard flags.isSubset(of: ["--apply", "--json"]) else {
-            fputs("Usage: shi secrets vault reencrypt [--apply] [--json]\n", stderr)
+            output.diagnostic("Usage: shi secrets vault reencrypt [--apply] [--json]")
             return 1
         }
         return await SecretsVaultReencryptCommand(apply: flags.contains("--apply"), json: flags.contains("--json")).run()
     }
 
-    private static func runUnlock(args: [String], socketPath: String) async -> Int32 {
+    private static func runUnlock(args: [String], socketPath: String, output: PluginOutput) async -> Int32 {
         var email: String? = nil
         var fromStdin = false
         var i = 0
@@ -321,7 +323,7 @@ public struct ShiSecretsPlugin: PluginCLISurface {
             case "--password-stdin":
                 fromStdin = true
             default:
-                fputs("Usage: hanko unlock [--email <email> [--password-stdin]]\n", stderr)
+                output.diagnostic("Usage: hanko unlock [--email <email> [--password-stdin]]")
                 return args[i] == "--help" || args[i] == "-h" ? 0 : 1
             }
             i += 1
@@ -340,7 +342,7 @@ public struct ShiSecretsPlugin: PluginCLISurface {
         ).run()
     }
 
-    private static func runSetupMasterPassword(args: [String]) async -> Int32 {
+    private static func runSetupMasterPassword(args: [String], output: PluginOutput) async -> Int32 {
         var email: String? = nil
         var fromStdin = false
         var i = 0
@@ -351,13 +353,13 @@ public struct ShiSecretsPlugin: PluginCLISurface {
             case "--password-stdin":
                 fromStdin = true
             default:
-                fputs("Usage: shi secrets setup master-password --email <email> [--password-stdin]\n", stderr)
+                output.diagnostic("Usage: shi secrets setup master-password --email <email> [--password-stdin]")
                 return args[i] == "--help" || args[i] == "-h" ? 0 : 1
             }
             i += 1
         }
         guard let email, !email.isEmpty else {
-            fputs("ERROR: --email is required.\n", stderr)
+            output.diagnostic("ERROR: --email is required.")
             return 1
         }
         #if canImport(Security) && os(macOS)
@@ -365,7 +367,7 @@ public struct ShiSecretsPlugin: PluginCLISurface {
             trustedApplicationPaths: MasterPasswordReaders.paths()
         )
         #else
-        fputs("ERROR: the Keychain master password is macOS only.\n", stderr)
+        output.diagnostic("ERROR: the Keychain master password is macOS only.")
         return 1
         #endif
         #if canImport(Security) && os(macOS)
@@ -373,35 +375,31 @@ public struct ShiSecretsPlugin: PluginCLISurface {
         #endif
     }
 
-    private static func printSetupVaultCredentialsHelp() {
-        fputs(
-            """
-            OVERVIEW: Seed Vaultwarden OAuth credentials (client_id, client_secret, server_url)
-            into the macOS Keychain. First-time setup, after Keychain wipe, or after
-            Bitwarden API key rotation.
+    /// What `shi secrets setup vault-credentials --help` answers.
+    private static let setupVaultCredentialsUsage = """
+        OVERVIEW: Seed Vaultwarden OAuth credentials (client_id, client_secret, server_url)
+        into the macOS Keychain. First-time setup, after Keychain wipe, or after
+        Bitwarden API key rotation.
 
-            Get client_id + client_secret from your Bitwarden account at
-            Settings → Security → Keys → API Key.
+        Get client_id + client_secret from your Bitwarden account at
+        Settings → Security → Keys → API Key.
 
-            USAGE: shi secrets setup vault-credentials --client-id <id> --server-url <url> [flags]
+        USAGE: shi secrets setup vault-credentials --client-id <id> --server-url <url> [flags]
 
-            FLAGS:
-              --client-id <user.UUID>      Required. Bitwarden client_id (must start with "user.").
-              --server-url <https://...>   Required. Vaultwarden server URL.
-              --client-secret <secret>     Optional. Prompted with no-echo if omitted.
-                                           Pass "-" to read a single line from stdin.
-              --force                      Overwrite an existing Keychain entry.
-              --no-verify                  Skip the OAuth round-trip verification.
-              --help                       Show this help.
+        FLAGS:
+          --client-id <user.UUID>      Required. Bitwarden client_id (must start with "user.").
+          --server-url <https://...>   Required. Vaultwarden server URL.
+          --client-secret <secret>     Optional. Prompted with no-echo if omitted.
+                                       Pass "-" to read a single line from stdin.
+          --force                      Overwrite an existing Keychain entry.
+          --no-verify                  Skip the OAuth round-trip verification.
+          --help                       Show this help.
+        """
 
-            """,
-            stderr
-        )
-    }
+    // MARK: - setup wizard helper
 
-    // MARK: - setup wizard helper (W6 — one-click bootstrap)
-
-    private static func runSetupWizard(args: [String]) async -> Int32 {
+    /// `shi secrets setup wizard`: the flags, then the one-click bootstrap command.
+    private static func runSetupWizard(args: [String], output: PluginOutput) async throws -> Int32 {
         var clientID: String? = nil
         var serverURL: String = "https://vw.obyw.one"
         var clientSecretArg: String? = nil
@@ -425,11 +423,11 @@ public struct ShiSecretsPlugin: PluginCLISurface {
             case "--skip-smoke":
                 skipSmoke = true
             case "--help", "-h":
-                printSetupWizardHelp()
+                try output.result(setupWizardUsage)
                 return 0
             default:
-                fputs("Unknown flag: \(args[i])\n", stderr)
-                printSetupWizardHelp()
+                output.diagnostic("Unknown flag: \(args[i])")
+                output.diagnostic(setupWizardUsage)
                 return 1
             }
             i += 1
@@ -446,45 +444,32 @@ public struct ShiSecretsPlugin: PluginCLISurface {
         return await cmd.run()
     }
 
-    private static func printSetupWizardHelp() {
-        fputs(
-            """
-            OVERVIEW: One-click vault setup — collect credentials, seed Keychain, bootstrap
-            launchd plist, wait for socket, smoke-test set/get round-trip. Wraps the
-            full bash-bootstrap pipeline in a single typed command.
+    /// What `shi secrets setup wizard --help` answers.
+    private static let setupWizardUsage = """
+        OVERVIEW: One-click vault setup — collect credentials, seed Keychain, bootstrap
+        launchd plist, wait for socket, smoke-test set/get round-trip. Wraps the
+        full bash-bootstrap pipeline in a single typed command.
 
-            USAGE: shi secrets setup wizard [flags]
+        USAGE: shi secrets setup wizard [flags]
 
-            FLAGS:
-              --client-id <user.UUID>      Optional. Prompted if omitted.
-              --server-url <https://...>   Optional. Defaults to https://vw.obyw.one.
-              --client-secret <secret>     Optional. Prompted with no-echo if omitted.
-                                           Pass "-" to read a single line from stdin.
-              --force                      Overwrite an existing Keychain entry.
-              --socket-wait <seconds>      Seconds to wait for brokerd socket. Default: 30.
-              --skip-smoke                 Skip the set/get round-trip after launchd bootstrap.
-              --help                       Show this help.
+        FLAGS:
+          --client-id <user.UUID>      Optional. Prompted if omitted.
+          --server-url <https://...>   Optional. Defaults to https://vw.obyw.one.
+          --client-secret <secret>     Optional. Prompted with no-echo if omitted.
+                                       Pass "-" to read a single line from stdin.
+          --force                      Overwrite an existing Keychain entry.
+          --socket-wait <seconds>      Seconds to wait for brokerd socket. Default: 30.
+          --skip-smoke                 Skip the set/get round-trip after launchd bootstrap.
+          --help                       Show this help.
+        """
 
-            """,
-            stderr
-        )
-    }
+    // MARK: - login / logout helpers
 
-    // MARK: - login / logout helpers (W7)
-
-    private static func runLogin(args: [String]) async -> Int32 {
+    /// `shi secrets login`: bootstraps the canonical launchd plist.
+    /// The message is the answer on success and commentary on failure.
+    private static func runLogin(args: [String], output: PluginOutput) async throws -> Int32 {
         if args.contains("--help") || args.contains("-h") {
-            fputs(
-                """
-                OVERVIEW: Bootstrap the canonical io.shikki.secrets-brokerd launchd plist.
-                Refuses an adhoc-signed brokerd binary; requires OBYW.ONE TeamID
-                (SH7MZH647S). Idempotent — no-op if the socket is already up.
-
-                USAGE: shi secrets login [--socket-wait <seconds>]
-
-                """,
-                stderr
-            )
+            try output.result(loginUsage)
             return 0
         }
         var socketWait = 10
@@ -497,64 +482,77 @@ public struct ShiSecretsPlugin: PluginCLISurface {
         }
         let cmd = LoginCommand(socketWaitSeconds: socketWait)
         let outcome = await cmd.run()
-        fputs("\(outcome.operatorMessage)\n", outcome.exitCode == 0 ? stdout : stderr)
+        if outcome.exitCode == 0 {
+            try output.result(outcome.operatorMessage)
+        } else {
+            output.diagnostic(outcome.operatorMessage)
+        }
         return outcome.exitCode
     }
 
-    // MARK: - W8 status
+    /// What `shi secrets login --help` answers.
+    private static let loginUsage = """
+        OVERVIEW: Bootstrap the canonical io.shikki.secrets-brokerd launchd plist.
+        Refuses an adhoc-signed brokerd binary; requires OBYW.ONE TeamID
+        (SH7MZH647S). Idempotent — no-op if the socket is already up.
 
-    private static func runStatus(args: [String]) -> Int32 {
+        USAGE: shi secrets login [--socket-wait <seconds>]
+        """
+
+    /// `shi secrets logout`: boots out every brokerd label and archives stale plists.
+    private static func runLogout(args: [String], output: PluginOutput) throws -> Int32 {
         if args.contains("--help") || args.contains("-h") {
-            fputs(
-                """
-                OVERVIEW: One-line vault-system health. Exit 0 (green) / 1 (yellow) / 2 (red).
-
-                USAGE: shi secrets status [--json]
-
-                """,
-                stderr
-            )
-            return 0
-        }
-        let probe: BrokerdProbing = LiveBrokerdProbe()
-        let cmd = StatusCommand(probe: probe)
-        let s = cmd.snapshot()
-        if args.contains("--json") {
-            print(StatusCommand.renderJSON(s))
-        } else {
-            print(StatusCommand.render(s))
-        }
-        return s.overall.exitCode
-    }
-
-    private static func runLogout(args: [String]) -> Int32 {
-        if args.contains("--help") || args.contains("-h") {
-            fputs(
-                """
-                OVERVIEW: Bootout the canonical brokerd launchd label + any legacy labels
-                (eu.fj-studios.shikki.secrets-brokerd, one.obyw.shikki.secrets-brokerd).
-                Archives any stale plists at non-canonical paths under
-                ~/.shikki/LaunchAgents/ or ~/.local/share/shikki/LaunchAgents/.
-
-                USAGE: shi secrets logout
-
-                """,
-                stderr
-            )
+            try output.result(logoutUsage)
             return 0
         }
         let outcome = LogoutCommand().run()
         if case .completed(let attempts, let archived, let spawnErrors) = outcome {
             for (label, code) in attempts {
-                print("bootout \(label): exit \(code)")
+                try output.result("bootout \(label): exit \(code)")
             }
             for path in archived {
-                print("archived stale: \(path)")
+                try output.result("archived stale: \(path)")
             }
             for err in spawnErrors {
-                fputs("spawn error: \(err)\n", stderr)
+                output.diagnostic("spawn error: \(err)")
             }
         }
         return outcome.exitCode
     }
+
+    /// What `shi secrets logout --help` answers.
+    private static let logoutUsage = """
+        OVERVIEW: Bootout the canonical brokerd launchd label + any legacy labels
+        (eu.fj-studios.shikki.secrets-brokerd, one.obyw.shikki.secrets-brokerd).
+        Archives any stale plists at non-canonical paths under
+        ~/.shikki/LaunchAgents/ or ~/.local/share/shikki/LaunchAgents/.
+
+        USAGE: shi secrets logout
+        """
+
+    // MARK: - status
+
+    /// `shi secrets status`: one line of vault-system health, or its JSON form.
+    /// The form comes from the resolved output; the rendering stays the command's own.
+    private static func runStatus(args: [String], output: PluginOutput) throws -> Int32 {
+        if args.contains("--help") || args.contains("-h") {
+            try output.result(statusUsage)
+            return 0
+        }
+        let probe: BrokerdProbing = LiveBrokerdProbe()
+        let cmd = StatusCommand(probe: probe)
+        let snapshot = cmd.snapshot()
+        let rendered = output.format == .json
+            ? StatusCommand.renderJSON(snapshot)
+            : StatusCommand.render(snapshot)
+        output.resultSink.write(rendered + "\n")
+        return snapshot.overall.exitCode
+    }
+
+    /// What `shi secrets status --help` answers.
+    private static let statusUsage = """
+        OVERVIEW: One-line vault-system health. Exit 0 (green) / 1 (yellow) / 2 (red).
+
+        USAGE: shi secrets status [--json]
+        """
 }
