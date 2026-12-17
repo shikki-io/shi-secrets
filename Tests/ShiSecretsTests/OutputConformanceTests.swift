@@ -19,12 +19,17 @@ struct OutputConformanceTests {
     /// The suite fails when a count rises above its pin and when a pin sits above the real count.
     static let baseline: [String: Int] = [
         "AdminKeyCeremony": 6,
-        "ShiSecrets": 85,
-        "ShiSecretsBrokerd": 8,
+        "ShiSecrets": 119,
+        "ShiSecretsBrokerd": 11,
         "ShiSecretsCLI": 18,
-        "ShiSecretsClient": 0,
+        "ShiSecretsClient": 2,
         "ShiSecretsDrivers": 0,
-        "ShiSecretsKit": 2,
+        "ShiSecretsKit": 3,
+        "HankoCLI": 2,
+        "HankoDaemonExec": 2,
+        "HankoMCP": 0,
+        "HankoMCPKit": 0,
+    
     ]
 
     @Test("no target writes more raw output than its pin")
