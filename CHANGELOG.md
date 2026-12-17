@@ -11,6 +11,34 @@ Versioning is semantic with a `0.` major, so a **minor may break**: SwiftPM
 treats `0.y.z` the way it treats a major, and consumers declaring
 `from: "0.9.1"` do **not** pick up `0.10.0` automatically.
 
+## 0.14.0 — 2026-12-17
+
+A minor on a `0.` major, so it may break: **the shikki-plugin-api floor rises from 0.1.4 to
+0.28.0** (see Changed). Consumers declaring `from: "0.13.0"` pick the new floor up through
+SwiftPM resolution.
+
+### Changed
+
+- **`shi secrets` writes through `PluginOutput`** (#92). The dispatch entry point builds one
+  output value from the verb's own arguments and every verb writes through it: an answer goes
+  to `result`, commentary and refusals to `diagnostic`. This covers the verbs 0.13.0 added
+  (`get --check-exists`, `set --stdin`, `setup master-password`, `vault`, `unlock`). The form
+  comes from `--format`, or a bare `--json`, then the environment. The usage text of
+  `setup vault-credentials` is a value, so it is the answer to `--help` and commentary after a
+  bad invocation.
+- **The shikki-plugin-api floor is 0.28.0** (was 0.1.4), for `PluginOutput` and the stdio
+  ratchet.
+
+### Internal
+
+- A conformance test counts the raw output sites of each target with the plugin API's
+  `StdioServerRatchet` and pins them, so a site can be removed and never added. The pins are a
+  snapshot of this release, not a reduction: `ShiSecrets` 119, `ShiSecretsBrokerd` 11,
+  `ShiSecretsClient` 2, `ShiSecretsKit` 3, `HankoCLI` 2, `HankoDaemonExec` 2, `HankoMCP` 0 and
+  `HankoMCPKit` 0.
+- `HankoMCP` and `HankoMCPKit` are stdio servers, where stdout is the JSON-RPC channel. A test
+  holds both at zero raw writes and zero raw diagnostics.
+
 ## 0.13.0 — 2026-12-15
 
 A minor on a `0.` major, so it may break: **`ShiSecretURI.namespace` is now optional**
