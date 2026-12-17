@@ -1,7 +1,7 @@
-generated_at = "2026-12-17T01:12:11Z"
+generated_at = "2026-12-17T02:05:29Z"
 generated_by = "kagami auto-discover --write-cache"
-source_mtime_iso = "2026-12-17T01:05:25Z"
-source_sha = "5aeb794"
+source_mtime_iso = "2026-12-17T02:05:11Z"
+source_sha = "f5570a5"
 
 [[scopes]]
 discovered_via = "swift-package-ast"
@@ -107,6 +107,6 @@ name = "ShiSecretsTests"
 package_path = "."
 source_paths = ["Tests/ShiSecretsTests/"]
 test_command = ["swift", "test", "--filter", "ShiSecretsTests"]
-test_file_patterns = ["**/OutputConformanceTests.swift"]
+test_file_patterns = ["**/HankoMCPStdioRatchetTests.swift", "**/OutputConformanceTests.swift"]
 test_target_name = "ShiSecretsTests"
-type_patterns = ["OutputConformanceTests"]
+type_patterns = ["HankoMCPStdioRatchetTests", "OutputConformanceTests"]
