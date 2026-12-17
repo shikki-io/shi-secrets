@@ -145,3 +145,15 @@ type_patterns = ["OutputConformanceTests"]
 expected_test_min = 9
 timeout_seconds = 600
 description = "T-PO-10 — the plugin's raw-output ratchet and the PluginOutput seam it is built on."
+
+[[scopes]]
+name = "HankoMCPStdioRatchet"
+language = "swift"
+test_target_name = "ShiSecretsTests"
+package_path = "."
+source_paths = ["Tests/ShiSecretsTests/"]
+test_file_patterns = ["**/Tests/ShiSecretsTests/HankoMCPStdioRatchetTests.swift"]
+type_patterns = ["HankoMCPStdioRatchetTests"]
+expected_test_min = 4
+timeout_seconds = 600
+description = "hanko-mcp is an stdio server, so its sources hold no raw write to the transport's stream and no raw diagnostic; a stray print fails the gate and an unspent allowance is stale."
