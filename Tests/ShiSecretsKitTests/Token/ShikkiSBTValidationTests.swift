@@ -1,3 +1,4 @@
+import CoreKit
 import Foundation
 import Testing
 @testable import ShiSecretsKit
@@ -155,7 +156,7 @@ struct ShikkiSBTValidationTests {
     func serializedOutput_neverContainsExpiresAt() throws {
         let claims = Self.validClaims()
         try claims.validate()
-        let encoder = JSONEncoder.secretsISO8601
+        let encoder = JSONCodec()
         let data = try encoder.encode(claims)
         let json = String(data: data, encoding: .utf8) ?? ""
         #expect(

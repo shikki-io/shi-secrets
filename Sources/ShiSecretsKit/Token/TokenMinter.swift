@@ -1,3 +1,4 @@
+import CoreKit
 import Crypto
 import Foundation
 
@@ -181,9 +182,7 @@ public actor TokenMinter {
     /// Canonical JSON form of the claims, used as the Ed25519 signing
     /// input + verifier input.
     public static func canonicalize(_ claims: ShikkiSBT.Claims) throws -> Data {
-        let encoder = JSONEncoder.secretsISO8601
-        encoder.outputFormatting = [.sortedKeys]
-        return try encoder.encode(claims)
+        try FleetCodecGap.tokenSigning.encode(claims)
     }
 
     /// Generates a proper ULID: 48-bit millisecond timestamp + 80-bit

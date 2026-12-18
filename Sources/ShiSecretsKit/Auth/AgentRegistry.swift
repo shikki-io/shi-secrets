@@ -1,3 +1,4 @@
+import CoreKit
 import Crypto
 import Foundation
 
@@ -96,7 +97,7 @@ public actor AgentRegistry {
         self.clock = clock
         guard let url, FileManager.default.fileExists(atPath: url.path) else { return }
         do {
-            identities = try JSONDecoder.secretsISO8601.decode([AgentIdentity].self, from: Data(contentsOf: url))
+            identities = try JSONCodec.resolved().decode([AgentIdentity].self, from: Data(contentsOf: url))
         } catch {
             let aside = url.appendingPathExtension("unreadable")
             BrokerWarning.emit("agent registry unreadable, every agent token is refused; moving it to \(aside.lastPathComponent): \(error)")
@@ -221,7 +222,7 @@ public actor AgentRegistry {
         guard let url else { return }
         do {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try JSONEncoder.secretsISO8601Pretty.encode(identities).write(to: url, options: .atomic)
+            try JSONCodec.humanReadable.encode(identities).write(to: url, options: .atomic)
             try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
         } catch {
             throw .notSaved("\(error)")

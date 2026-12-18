@@ -1,3 +1,4 @@
+import CoreKit
 import Testing
 @testable import ShiSecretsBrokerd
 @testable import ShiSecretsKit
@@ -97,7 +98,7 @@ private func preloadMockStore(
     token: String,
     expiresAt: Date
 ) async throws {
-    let data = try JSONEncoder.secrets.encode(
+    let data = try JSONCodec.numericDates.encode(
         LegacyStoredToken(token: token, expires_at: ISO8601DateFormatter().string(from: expiresAt))
     )
     try await store.write(data,

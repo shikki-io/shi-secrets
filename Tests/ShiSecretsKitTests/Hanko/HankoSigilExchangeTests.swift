@@ -7,6 +7,7 @@
 //   T-W10-07 (REGRESSION) → broker_TTL_violation_capped_at_5min
 //   redeem: happy + sigilExpired + sameMachineRefused + machineIDMismatch
 
+import CoreKit
 import Foundation
 import Testing
 @testable import ShiSecretsKit
@@ -97,7 +98,7 @@ struct SigilEmitTests {
             hankoJWTProof: "p",
             machineIDEmitting: "A"
         )
-        let enc = JSONEncoder.secrets
+        let enc = JSONCodec.numericDates
         let data = try enc.encode(env)
         let raw = String(data: data, encoding: .utf8) ?? ""
         #expect(!raw.lowercased().contains("cached_token"))

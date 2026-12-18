@@ -1,3 +1,4 @@
+import CoreKit
 import Crypto
 import Foundation
 
@@ -54,7 +55,7 @@ public struct EntitlementConfig: Sendable, Codable, Equatable {
             throw LoadError.signatureMismatch
         }
         do {
-            let payload = try JSONDecoder.secrets.decode(Payload.self, from: bytes)
+            let payload = try JSONCodec.numericDates.decode(Payload.self, from: bytes)
             return EntitlementConfig(payload: payload)
         } catch {
             throw LoadError.decodeFailed(String(describing: error))

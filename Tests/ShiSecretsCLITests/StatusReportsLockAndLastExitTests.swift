@@ -1,3 +1,4 @@
+import CoreKit
 import CoreKitTestSupport
 import Foundation
 import Testing
@@ -75,7 +76,7 @@ struct StatusReportsLockAndLastExitTests {
             lastExit: LastExit(at: epoch, summary: "x"),
             rotation: RotationHeartbeat(scheduledJobs: 4, lastRun: epoch, lastOk: true, lastError: nil)
         ).json()
-        let decoded = try JSONDecoder.secretsSnakeCase.decode(SecretsStatusReport.self, from: Data(text.utf8))
+        let decoded = try JSONCodec(flavour: .snakeCase).decode(SecretsStatusReport.self, from: Data(text.utf8))
         #expect(decoded.brokerReachable)
         #expect(decoded.lockReason == "screen locked")
         #expect(decoded.rotation?.scheduledJobs == 4)

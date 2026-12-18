@@ -1,3 +1,4 @@
+import struct CoreKit.JSONCodec
 import Foundation
 
 /// The params and results of the broker's wire methods: one type per shape,
@@ -252,11 +253,11 @@ public enum BrokerWire {
 extension JSONValue {
     /// The wire form of a typed payload, dates as ISO-8601 strings.
     public init(encoding value: some Encodable) throws {
-        self = try JSONDecoder.secrets.decode(JSONValue.self, from: JSONEncoder.secretsISO8601.encode(value))
+        self = try JSONCodec(flavour: .canonical).decode(JSONValue.self, from: JSONCodec(flavour: .canonical).encode(value))
     }
 
     /// Reads this value as a typed payload.
     public func decoded<T: Decodable>(as type: T.Type) throws -> T {
-        try JSONDecoder.secretsISO8601.decode(type, from: JSONEncoder.secretsISO8601.encode(self))
+        try JSONCodec(flavour: .canonical).decode(type, from: JSONCodec(flavour: .canonical).encode(self))
     }
 }

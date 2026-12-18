@@ -1,3 +1,4 @@
+import CoreKit
 import Crypto
 import Foundation
 import Testing
@@ -45,7 +46,7 @@ struct ManifestVerifierTests {
                 ),
             ]
         )
-        let encoder = JSONEncoder.secretsISO8601Sorted
+        let encoder = JSONCodec()
         let bytes = try encoder.encode(manifest)
         let sig = try privateKey.signature(for: bytes)
         return (verifier, bytes, Data(sig))

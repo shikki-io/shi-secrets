@@ -1,3 +1,4 @@
+import CoreKit
 import Foundation
 import ShiSecretsKit
 #if canImport(os)
@@ -138,7 +139,7 @@ actor VaultwardenTokenCache {
         }
         let stored: StoredToken
         do {
-            stored = try JSONDecoder.secrets.decode(StoredToken.self, from: data)
+            stored = try JSONCodec.numericDates.decode(StoredToken.self, from: data)
         } catch {
             return await discardMalformedToken("\(error)")
         }
@@ -177,7 +178,7 @@ actor VaultwardenTokenCache {
             expiresAt: ISO8601DateFormatter().string(from: expiresAt),
             sessionFingerprint: effectiveFingerprint
         )
-        let data = try JSONEncoder.secrets.encode(stored)
+        let data = try JSONCodec.numericDates.encode(stored)
         try await store.write(data, service: keychainService, account: keychainAccount)
         logger.debug("[token-cache] token written to Keychain, expires \(ISO8601DateFormatter().string(from: expiresAt))")
     }
@@ -224,7 +225,7 @@ actor VaultwardenTokenCache {
         guard let data = try? Data(contentsOf: URL(fileURLWithPath: backoffFilePath)) else {
             return nil
         }
-        let decoder = JSONDecoder.secretsISO8601
+        let decoder = JSONCodec.numericDates
         if let entry = try? decoder.decode(BackoffEntry.self, from: data) {
             return entry
         }
@@ -241,9 +242,7 @@ actor VaultwardenTokenCache {
     /// 2. The rename is atomic — no partial file visible on crash.
     /// 3. Orphaned temp files have mode 600, not umask-default 644.
     func writeBackoff(_ entry: BackoffEntry) async throws {
-        let encoder = JSONEncoder.secretsISO8601
-        encoder.outputFormatting = .prettyPrinted
-        let data = try encoder.encode(entry)
+        let data = try JSONCodec.numericDates.encode(entry)
 
         // Ensure parent directory exists.
         let dir = (backoffFilePath as NSString).deletingLastPathComponent

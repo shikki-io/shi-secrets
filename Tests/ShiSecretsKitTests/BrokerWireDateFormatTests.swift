@@ -1,3 +1,4 @@
+import CoreKit
 import XCTest
 import Foundation
 @testable import ShiSecretsKit
@@ -33,15 +34,11 @@ final class BrokerWireDateFormatTests: XCTestCase {
         """.data(using: .utf8)!
     }
 
-    private var isoDecoder: JSONDecoder {
-        let d = JSONDecoder.secretsISO8601
-        return d
-    }
+    /// The fleet codec: ISO-8601 dates and sorted keys, which is the wire contract
+    /// this suite pins. Named, not resolved — the contract may not move with a container.
+    private var isoDecoder: JSONCodec { JSONCodec() }
 
-    private var isoEncoder: JSONEncoder {
-        let e = JSONEncoder.secretsISO8601
-        return e
-    }
+    private var isoEncoder: JSONCodec { JSONCodec() }
 
     // MARK: - T-W0-01: encode produces ISO 8601 string for last_rotated
 

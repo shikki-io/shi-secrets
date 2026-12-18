@@ -1,3 +1,4 @@
+import struct CoreKit.JSONCodec
 import Foundation
 
 // Wire — JSON-RPC 2.0 envelope for the ShiSecrets broker socket transport.
@@ -168,7 +169,7 @@ public struct WireError: Codable, Sendable, Equatable {
 /// Encodes a single wire frame: JSON-encode then append `\n`.
 /// Throws if the encoded payload exceeds `WireMaxFrameSize`.
 public func encodeWireFrame<T: Encodable>(_ value: T) throws -> Data {
-    let encoder = JSONEncoder.secretsWire
+    let encoder = JSONCodec(flavour: .canonical)
     var data = try encoder.encode(value)
     if data.count >= WireMaxFrameSize {
         throw WireFramingError.frameTooLarge(size: data.count, max: WireMaxFrameSize)
@@ -196,7 +197,7 @@ public func extractNextFrame(from buffer: Data) -> (frame: Data, remainder: Data
 
 /// Decode an extracted frame as a WireRequest. Validates `jsonrpc == "2.0"`.
 public func decodeWireRequest(_ frame: Data) throws -> WireRequest {
-    let req = try JSONDecoder.secrets.decode(WireRequest.self, from: frame)
+    let req = try JSONCodec.resolved().decode(WireRequest.self, from: frame)
     guard req.jsonrpc == "2.0" else {
         throw DecodingError.dataCorrupted(
             DecodingError.Context(

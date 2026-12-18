@@ -1,3 +1,4 @@
+import CoreKit
 import Foundation
 import Testing
 @testable import ShiSecretsKit
@@ -24,8 +25,8 @@ struct AnomalySignalTests {
         #expect(signals.count == 6)
 
         // Roundtrip through JSON (Codable) survives every case.
-        let encoder = JSONEncoder.secrets
-        let decoder = JSONDecoder.secrets
+        let encoder = JSONCodec.numericDates
+        let decoder = JSONCodec.numericDates
         for original in signals {
             let data = try encoder.encode(original)
             let decoded = try decoder.decode(AnomalySignal.self, from: data)

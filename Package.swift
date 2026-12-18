@@ -24,7 +24,7 @@ let package = Package(
         // Never linked into the broker binary or any library product.
         .package(url: "https://github.com/vapor/vapor.git", from: "4.99.0"),
         .package(url: "https://github.com/shikki-io/ShellKit.git", from: "0.14.0"),
-        .package(url: "https://github.com/obyw-one/CoreKit.git", from: "0.19.0"),
+        .package(url: "https://github.com/obyw-one/CoreKit.git", from: "0.23.0"),
         .package(url: "https://github.com/obyw-one/SwiftMCP.git", from: "0.8.0"),
         .package(url: "https://github.com/apple/swift-log.git", from: "1.5.0"),
     ],

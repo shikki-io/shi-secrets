@@ -1,3 +1,4 @@
+import CoreKit
 import Crypto
 import Foundation
 @testable import ShiSecretsCLI
@@ -72,7 +73,7 @@ struct TokenRevokeAllBotsTests {
         let sig = try Data(signingKey.signature(for: envelope.canonicalBytes()))
         let signed = SignedAdminAction(envelope: envelope, signature: sig)
 
-        let encoder = JSONEncoder.secretsISO8601
+        let encoder = JSONCodec()
         let bytes = try encoder.encode(signed)
 
         let reader: @Sendable (String) async throws -> Data = { path in

@@ -1,3 +1,4 @@
+import CoreKit
 import Foundation
 @testable import ShiSecretsKit
 import Testing
@@ -14,7 +15,7 @@ struct LoginRejectionTests {
     }
 
     private func reason(_ body: Body, redacting: [String] = []) throws -> String {
-        reason(raw: try JSONEncoder.secrets.encode(body), redacting: redacting)
+        reason(raw: try JSONCodec.numericDates.encode(body), redacting: redacting)
     }
 
     private func reason(raw: Data, redacting: [String] = []) -> String {

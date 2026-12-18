@@ -7,6 +7,7 @@
 //
 // Spec UUID: e8c4a921-7d3b-4f5e-9a2c-1d6b8f4e3a91 (W6.5)
 
+import CoreKit
 import Testing
 import Foundation
 @testable import ShiSecretsKit
@@ -19,16 +20,16 @@ struct SessionStateW65Tests {
     @Test("T-W6.5-SS-01: .lockedBySessionChange round-trips through Codable")
     func lockedBySessionChange_roundTrips() throws {
         let state = SessionState.lockedBySessionChange
-        let data = try JSONEncoder.secrets.encode(state)
-        let back = try JSONDecoder.secrets.decode(SessionState.self, from: data)
+        let data = try JSONCodec.numericDates.encode(state)
+        let back = try JSONCodec.numericDates.decode(SessionState.self, from: data)
         #expect(back == state)
     }
 
     @Test("T-W6.5-SS-02: .needsReauth(.vaultRevokedKey) round-trips")
     func needsReauthVaultRevoked_roundTrips() throws {
         let state = SessionState.needsReauth(reason: .vaultRevokedKey)
-        let data = try JSONEncoder.secrets.encode(state)
-        let back = try JSONDecoder.secrets.decode(SessionState.self, from: data)
+        let data = try JSONCodec.numericDates.encode(state)
+        let back = try JSONCodec.numericDates.decode(SessionState.self, from: data)
         #expect(back == state)
     }
 
@@ -43,8 +44,8 @@ struct SessionStateW65Tests {
         ]
         for reason in allReasons {
             let state = SessionState.needsReauth(reason: reason)
-            let data = try JSONEncoder.secrets.encode(state)
-            let back = try JSONDecoder.secrets.decode(SessionState.self, from: data)
+            let data = try JSONCodec.numericDates.encode(state)
+            let back = try JSONCodec.numericDates.decode(SessionState.self, from: data)
             #expect(back == state, "reason=\(reason) did not round-trip cleanly")
         }
     }
@@ -55,7 +56,7 @@ struct SessionStateW65Tests {
     func legacyLocked_decodes() throws {
         let json = #"{"kind":"locked"}"#
         let data = json.data(using: .utf8)!
-        let state = try JSONDecoder.secrets.decode(SessionState.self, from: data)
+        let state = try JSONCodec.numericDates.decode(SessionState.self, from: data)
         #expect(state == .locked)
     }
 
@@ -65,7 +66,7 @@ struct SessionStateW65Tests {
         let formatted = ISO8601DateFormatter().string(from: exp)
         let json = #"{"kind":"unlocked","expiresAt":"\#(formatted)"}"#
         let data = json.data(using: .utf8)!
-        let decoder = JSONDecoder.secretsISO8601
+        let decoder = JSONCodec()
         let state = try decoder.decode(SessionState.self, from: data)
         if case .unlocked(let decodedExp) = state {
             #expect(Int(decodedExp.timeIntervalSince1970) == Int(exp.timeIntervalSince1970))

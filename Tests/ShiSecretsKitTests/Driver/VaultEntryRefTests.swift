@@ -1,3 +1,4 @@
+import CoreKit
 import Foundation
 import Testing
 @testable import ShiSecretsKit
@@ -28,7 +29,7 @@ struct VaultEntryRefTests {
         }
         """.data(using: .utf8)!
 
-        let decoder = JSONDecoder.secretsISO8601
+        let decoder = JSONCodec()
         let entry = try decoder.decode(VaultEntryRef.self, from: json)
 
         // Verify the parsed date matches the ISO 8601 value exactly
@@ -66,8 +67,8 @@ struct VaultEntryRefTests {
         #expect(entry.rotationDue == now.addingTimeInterval(24 * 3600))
 
         // Codable roundtrip survives.
-        let encoder = JSONEncoder.secretsISO8601
-        let decoder = JSONDecoder.secretsISO8601
+        let encoder = JSONCodec()
+        let decoder = JSONCodec()
         let data = try encoder.encode(entry)
         let decoded = try decoder.decode(VaultEntryRef.self, from: data)
         #expect(decoded == entry)

@@ -1,3 +1,4 @@
+import struct CoreKit.JSONCodec
 import Crypto
 import Foundation
 
@@ -378,7 +379,7 @@ public actor VaultwardenClient {
 
         let tokenResponse: TokenResponse
         do {
-            tokenResponse = try JSONDecoder.secrets.decode(TokenResponse.self, from: data)
+            tokenResponse = try JSONCodec.resolved().decode(TokenResponse.self, from: data)
         } catch {
             throw VaultwardenClientError.tokenResponseMalformed
         }
@@ -427,7 +428,7 @@ public actor VaultwardenClient {
 
         let tokenResponse: TokenResponse
         do {
-            tokenResponse = try JSONDecoder.secrets.decode(TokenResponse.self, from: data)
+            tokenResponse = try JSONCodec.resolved().decode(TokenResponse.self, from: data)
         } catch {
             throw VaultwardenClientError.tokenResponseMalformed
         }
@@ -600,7 +601,7 @@ public actor VaultwardenClient {
 
         let cipher: CipherResponse
         do {
-            cipher = try JSONDecoder.secrets.decode(CipherResponse.self, from: data)
+            cipher = try JSONCodec.resolved().decode(CipherResponse.self, from: data)
         } catch {
             throw VaultwardenClientError.cipherResponseMalformed
         }
@@ -689,7 +690,7 @@ public actor VaultwardenClient {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
 
         let payload = CipherCreateRequest(encryptedName: encName, encryptedValue: encValue)
-        request.httpBody = try JSONEncoder.secrets.encode(payload)
+        request.httpBody = try JSONCodec.resolved().encode(payload)
 
         let (data, response) = try await performRequest(request)
         guard let httpResponse = response as? HTTPURLResponse else {
@@ -700,7 +701,7 @@ public actor VaultwardenClient {
         }
 
         struct CreateResponse: Decodable { let id: String }
-        guard let created = try? JSONDecoder.secrets.decode(CreateResponse.self, from: data) else {
+        guard let created = try? JSONCodec.resolved().decode(CreateResponse.self, from: data) else {
             throw VaultwardenClientError.cipherResponseMalformed
         }
         return created.id
@@ -748,7 +749,7 @@ public actor VaultwardenClient {
             struct Item: Decodable { let id: String; let name: String }
             let data: [Item]
         }
-        guard let list = try? JSONDecoder.secrets.decode(ListResponse.self, from: data) else {
+        guard let list = try? JSONCodec.resolved().decode(ListResponse.self, from: data) else {
             throw VaultwardenClientError.cipherResponseMalformed
         }
         // The NAME is an encrypted field too. Returning it raw printed
@@ -793,7 +794,7 @@ public actor VaultwardenClient {
             struct Item: Decodable { let id: String; let name: String }
             let data: [Item]
         }
-        guard let list = try? JSONDecoder.secrets.decode(ListResponse.self, from: data) else {
+        guard let list = try? JSONCodec.resolved().decode(ListResponse.self, from: data) else {
             throw VaultwardenClientError.cipherResponseMalformed
         }
 
@@ -855,7 +856,7 @@ public actor VaultwardenClient {
             struct Item: Decodable { let id: String; let name: String; let notes: String? }
             let data: [Item]
         }
-        guard let list = try? JSONDecoder.secrets.decode(ListResponse.self, from: listData) else {
+        guard let list = try? JSONCodec.resolved().decode(ListResponse.self, from: listData) else {
             throw VaultwardenClientError.cipherResponseMalformed
         }
 
@@ -888,7 +889,7 @@ public actor VaultwardenClient {
         request.httpMethod = "PUT"
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONEncoder.secrets.encode(
+        request.httpBody = try JSONCodec.resolved().encode(
             CipherCreateRequest(encryptedName: name, encryptedValue: notes)
         )
 
@@ -1024,7 +1025,7 @@ extension VaultwardenClient {
             throw VaultwardenClientError.fetchSecretFailed(httpStatus: (response as? HTTPURLResponse)?.statusCode ?? 0)
         }
         struct CipherList: Decodable { let data: [JSONValue] }
-        guard let list = try? JSONDecoder.secrets.decode(CipherList.self, from: data) else {
+        guard let list = try? JSONCodec.resolved().decode(CipherList.self, from: data) else {
             throw VaultwardenClientError.cipherResponseMalformed
         }
         return try list.data.map { item in
@@ -1144,7 +1145,7 @@ extension VaultwardenClient {
         ]
         var (data, status) = try await postToken(form)
         if status == 400,
-           let challenge = try? JSONDecoder.secrets.decode(SecondFactorChallenge.self, from: data),
+           let challenge = try? JSONCodec.resolved().decode(SecondFactorChallenge.self, from: data),
            !challenge.providers.isEmpty {
             let offersAuthenticator = challenge.providers.contains {
                 $0 == .string(Self.authenticatorProvider) || $0 == .int(0)
@@ -1167,7 +1168,7 @@ extension VaultwardenClient {
                 )
             )
         }
-        guard let grant = try? JSONDecoder.secrets.decode(PasswordGrantResponse.self, from: data) else {
+        guard let grant = try? JSONCodec.resolved().decode(PasswordGrantResponse.self, from: data) else {
             throw UnlockStepError(step: .login, reason: "the server's answer was not a token")
         }
         await sessionCache.setToken(

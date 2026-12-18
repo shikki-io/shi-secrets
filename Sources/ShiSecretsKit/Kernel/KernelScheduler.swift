@@ -1,3 +1,4 @@
+import CoreKit
 import Foundation
 
 /// The clock the kernel scheduler sleeps on. Production uses the system clock;
@@ -128,7 +129,7 @@ public actor JobHistoryStore {
         self.url = url
         guard let url, FileManager.default.fileExists(atPath: url.path) else { return }
         do {
-            records = try JSONDecoder.secretsISO8601.decode([JobRunRecord].self, from: Data(contentsOf: url))
+            records = try JSONCodec.numericDates.decode([JobRunRecord].self, from: Data(contentsOf: url))
         } catch {
             BrokerWarning.emit("job history unreadable, starting empty: \(error)")
         }
@@ -171,7 +172,7 @@ public actor JobHistoryStore {
             try FileManager.default.createDirectory(
                 at: url.deletingLastPathComponent(), withIntermediateDirectories: true
             )
-            try JSONEncoder.secretsISO8601.encode(records).write(to: url, options: .atomic)
+            try JSONCodec.numericDates.encode(records).write(to: url, options: .atomic)
         }
     }
 }

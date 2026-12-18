@@ -1,3 +1,4 @@
+import CoreKit
 import Foundation
 @testable import ShiSecretsBrokerd
 @testable import ShiSecretsKit
@@ -118,7 +119,7 @@ final class MockVaultwardenProtocol: URLProtocol, @unchecked Sendable {
             bodyData = nil
         }
         guard let body = bodyData,
-              let decoded = try? JSONDecoder.secrets.decode(CipherCreateBody.self, from: body) else {
+              let decoded = try? JSONCodec.numericDates.decode(CipherCreateBody.self, from: body) else {
             respond(url: url, status: 400, body: Data())
             return
         }

@@ -1,3 +1,4 @@
+import CoreKit
 import Crypto
 import Foundation
 @testable import ShiSecrets
@@ -205,8 +206,8 @@ struct P0ProtocolBugFixTests {
         }
 
         // Simulate what ProductionBrokerClient.list() does: decode each item as VaultEntryRef.
-        let encoder = JSONEncoder.secretsISO8601
-        let decoder = JSONDecoder.secretsISO8601
+        let encoder = JSONCodec()
+        let decoder = JSONCodec()
 
         var decodeError: Error? = nil
         for item in items {

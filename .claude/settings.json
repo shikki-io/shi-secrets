@@ -1,0 +1,15 @@
+{
+  "hooks" : {
+    "PreToolUse" : [
+      {
+        "hooks" : [
+          {
+            "command" : "shi context render-agent-rules --provider claude-code --dry-run",
+            "type" : "command"
+          }
+        ],
+        "matcher" : "Agent|Edit|Write"
+      }
+    ]
+  }
+}

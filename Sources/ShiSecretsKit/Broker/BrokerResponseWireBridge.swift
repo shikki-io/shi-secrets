@@ -1,3 +1,4 @@
+import struct CoreKit.JSONCodec
 import Foundation
 
 // BrokerResponseWireBridge — encodes the in-process `BrokerResponse`
@@ -107,7 +108,7 @@ extension BrokerResponse {
 /// their own Codable conformance and we just rehydrate the encoded
 /// payload into the schema-agnostic JSONValue tree.
 private func jsonValue<T: Encodable>(encoding value: T) throws -> JSONValue {
-    let encoder = JSONEncoder.secretsWire
+    let encoder = JSONCodec(flavour: .canonical)
     let data = try encoder.encode(value)
-    return try JSONDecoder.secrets.decode(JSONValue.self, from: data)
+    return try JSONCodec.resolved().decode(JSONValue.self, from: data)
 }

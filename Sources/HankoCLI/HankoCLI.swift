@@ -1,3 +1,4 @@
+import CoreKit
 import Foundation
 import ShiSecrets
 
@@ -5,6 +6,7 @@ import ShiSecrets
 @main
 struct HankoCLI {
     static func main() async {
+        _ = DI.configure(for: .production, assemblies: [CoreKitJSONCodecAssembly()])
         var arguments = Array(CommandLine.arguments.dropFirst())
         guard !arguments.isEmpty else {
             fputs("Usage: hanko <\(ShiSecretsPlugin.subVerbs.joined(separator: "|"))> [args]\n", stderr)

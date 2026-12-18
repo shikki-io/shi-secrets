@@ -1,3 +1,4 @@
+import CoreKit
 import Foundation
 
 /// Why the identity endpoint refused a login, in the server's own words.
@@ -30,7 +31,7 @@ enum LoginRejection {
     static func reason(body: Data, status: Int, server: String, redacting secrets: [String]) -> String {
         let said: String?
         do {
-            said = try JSONDecoder.secrets.decode(Body.self, from: body).reasons.compactMap { $0 }.first { !$0.isEmpty }
+            said = try JSONCodec.resolved().decode(Body.self, from: body).reasons.compactMap { $0 }.first { !$0.isEmpty }
         } catch {
             said = nil
         }

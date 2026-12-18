@@ -1,3 +1,4 @@
+import CoreKit
 import Foundation
 @testable import ShiSecretsClient
 import ShiSecretsKit
@@ -113,7 +114,7 @@ struct ProductionBrokerClientTests {
         await mockBroker.value
 
         let (respFrame, _) = try #require(extractNextFrame(from: respBuffer))
-        let resp = try JSONDecoder.secrets.decode(WireResponse.self, from: respFrame)
+        let resp = try JSONCodec.numericDates.decode(WireResponse.self, from: respFrame)
         #expect(resp.id == "r1")
         #expect(resp.result == .string("api-key-value"))
         #expect(resp.error == nil)
@@ -137,9 +138,9 @@ struct ProductionBrokerClientTests {
     @Test("RotationResult encodes + decodes")
     func test_rotationResult_codable() throws {
         let r = RotationResult(secretName: "openai/api-key", oldJtiSuffix: "abcd", invalidAt: Date(timeIntervalSince1970: 1_750_000_000))
-        let enc = JSONEncoder.secretsISO8601
+        let enc = JSONCodec()
         let data = try enc.encode(r)
-        let dec = JSONDecoder.secretsISO8601
+        let dec = JSONCodec()
         let decoded = try dec.decode(RotationResult.self, from: data)
         #expect(decoded == r)
     }
@@ -147,8 +148,8 @@ struct ProductionBrokerClientTests {
     @Test("RevokeAllBotsResult encodes + decodes")
     func test_revokeAllBotsResult_codable() throws {
         let r = RevokeAllBotsResult(revokedCount: 42, passkeyPreservedCount: 1)
-        let data = try JSONEncoder.secrets.encode(r)
-        let decoded = try JSONDecoder.secrets.decode(RevokeAllBotsResult.self, from: data)
+        let data = try JSONCodec.numericDates.encode(r)
+        let decoded = try JSONCodec.numericDates.decode(RevokeAllBotsResult.self, from: data)
         #expect(decoded == r)
         #expect(decoded.revokedCount == 42)
         #expect(decoded.passkeyPreservedCount == 1)
@@ -165,8 +166,8 @@ struct ProductionBrokerClientTests {
                 .init(jti: "01K...", scope: "openai/whisper"),
             ]
         )
-        let data = try JSONEncoder.secrets.encode(r)
-        let decoded = try JSONDecoder.secrets.decode(BlastRadiusReport.self, from: data)
+        let data = try JSONCodec.numericDates.encode(r)
+        let decoded = try JSONCodec.numericDates.decode(BlastRadiusReport.self, from: data)
         #expect(decoded == r)
         #expect(decoded.dependents.count == 2)
     }

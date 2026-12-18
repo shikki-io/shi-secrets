@@ -1,3 +1,4 @@
+import CoreKit
 import Foundation
 import Security
 
@@ -92,7 +93,7 @@ public struct KeychainVaultCredentials: Sendable {
         _ credentials: VaultwardenCredentials,
         overwrite: Bool = true
     ) throws {
-        let data = try JSONEncoder.secrets.encode(credentials)
+        let data = try JSONCodec.resolved().encode(credentials)
         let baseQuery = baseStoreQuery(data: data, accessControl: nil)
 
         // Attempt preferred path: biometry access control.
@@ -185,7 +186,7 @@ public struct KeychainVaultCredentials: Sendable {
                 throw KeychainError.dataMalformed
             }
             do {
-                return try JSONDecoder.secrets.decode(VaultwardenCredentials.self, from: data)
+                return try JSONCodec.resolved().decode(VaultwardenCredentials.self, from: data)
             } catch {
                 throw KeychainError.dataMalformed
             }
@@ -263,7 +264,7 @@ public struct KeychainVaultCredentials: Sendable {
         }
         let credentials: VaultwardenCredentials
         do {
-            credentials = try JSONDecoder.secrets.decode(VaultwardenCredentials.self, from: data)
+            credentials = try JSONCodec.resolved().decode(VaultwardenCredentials.self, from: data)
         } catch {
             // Malformed JSON in legacy item — delete and report.
             let deleteQuery: [CFString: Any] = [

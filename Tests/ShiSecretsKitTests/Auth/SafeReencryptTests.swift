@@ -1,3 +1,4 @@
+import struct CoreKit.JSONCodec
 import CoreKitTestSupport
 import Crypto
 import Foundation
@@ -46,7 +47,7 @@ struct SafeReencryptTests {
             "login": .object(["username": .string("u-\(id)")]),
         ]
         if let notes { object["notes"] = .string(notes) }
-        return RawCipher(id: id, json: try! JSONEncoder.secrets.encode(JSONValue.object(object)))
+        return RawCipher(id: id, json: try! JSONCodec.numericDates.encode(JSONValue.object(object)))
     }
 
     private func encrypted(_ id: String, _ plain: String) throws -> RawCipher {
@@ -151,7 +152,7 @@ struct SafeReencryptTests {
 
     @Test("a cipher that cannot be encrypted stops the run before any write or backup")
     func preflightRefuses() async throws {
-        let bad = RawCipher(id: "x", json: try JSONEncoder.secrets.encode(JSONValue.object(["id": .string("x"), "type": .int(1)])))
+        let bad = RawCipher(id: "x", json: try JSONCodec.numericDates.encode(JSONValue.object(["id": .string("x"), "type": .int(1)])))
         let vault = FlakyVault([bad, cipher("p1", name: "n")])
         let url = try backupURL("safe-reencrypt-pre")
 
@@ -169,7 +170,7 @@ struct SafeReencryptTests {
         let vault = FlakyVault(try fixture(), failPutOn: "p1")
         let report = try await SafeReencrypt(vault: vault, keys: keys).apply(backupURL: try backupURL("safe-reencrypt-opaque"))
 
-        let text = (report.lines().joined(separator: "\n") + String(decoding: try JSONEncoder.secrets.encode(report), as: UTF8.self)).lowercased()
+        let text = (report.lines().joined(separator: "\n") + String(decoding: try JSONCodec.numericDates.encode(report), as: UTF8.self)).lowercased()
         for secret in ["alpha-name", "alpha-notes", "beta-name", "delta-name", "u-p1"] { #expect(!text.contains(secret)) }
         #expect(report.failures.keys.allSatisfy { $0.count == 8 })
     }

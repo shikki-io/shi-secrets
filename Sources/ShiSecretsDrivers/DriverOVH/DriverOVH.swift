@@ -1,3 +1,4 @@
+import CoreKit
 import Foundation
 import ShiSecretsKit
 
@@ -78,7 +79,7 @@ public struct DriverOVH: SecretRotationDriver {
             }
             let decoded: OVHCreateCredentialResponse
             do {
-                decoded = try JSONDecoder.secrets.decode(OVHCreateCredentialResponse.self, from: response.body)
+                decoded = try JSONCodec.resolved().decode(OVHCreateCredentialResponse.self, from: response.body)
             } catch {
                 return .failed(
                     reason: "ovh rotated at vendor but response missing required field " +

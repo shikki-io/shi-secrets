@@ -147,6 +147,22 @@ timeout_seconds = 600
 description = "T-PO-10 — the plugin's raw-output ratchet and the PluginOutput seam it is built on."
 
 [[scopes]]
+name = "CodecAndLintConformance"
+language = "swift"
+test_target_name = "ShiSecretsTests"
+package_path = "."
+source_paths = ["Tests/ShiSecretsTests/"]
+test_file_patterns = ["**/Tests/ShiSecretsTests/CodecAndLintConformanceTests.swift"]
+type_patterns = ["CodecAndLintConformanceTests"]
+# Registered because it was NOT: the suite shipped in d0729cd and no scope selected it,
+# so `kagami test --scope ShiSecretsTests` answered 13/13 — OutputConformance's 9 plus
+# HankoMCPStdioRatchet's 4 — and the ratchet never ran. A ratchet nothing runs is a
+# comment. 5 tests at the head that registers it.
+expected_test_min = 5
+timeout_seconds = 300
+description = "The codec comes from CoreKit, the hand-built encoders stay two, and nothing new silences the fleet lint. Run: kagami test --scope CodecAndLintConformance"
+
+[[scopes]]
 name = "HankoMCPStdioRatchet"
 language = "swift"
 test_target_name = "ShiSecretsTests"

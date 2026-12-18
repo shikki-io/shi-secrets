@@ -20,6 +20,7 @@
 // authenticates the CALL; the master password unlocks the DATA. Conflating
 // the two is what produced a vault full of plaintext.
 
+import CoreKit
 import Foundation
 import Crypto
 
@@ -98,7 +99,7 @@ public enum VaultUnlock {
         var request = URLRequest(url: baseURL.appending(components: "identity", "accounts", "prelogin"))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONEncoder.secrets.encode(["email": email.lowercased()])
+        request.httpBody = try JSONCodec.resolved().encode(["email": email.lowercased()])
 
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else {
@@ -115,7 +116,7 @@ public enum VaultUnlock {
             let kdf: Int?, kdfIterations: Int?
             let Kdf: Int?, KdfIterations: Int?
         }
-        guard let p = try? JSONDecoder.secrets.decode(Prelogin.self, from: data) else {
+        guard let p = try? JSONCodec.resolved().decode(Prelogin.self, from: data) else {
             throw VaultUnlockError.preloginMalformed
         }
         let raw = p.kdf ?? p.Kdf ?? 0
