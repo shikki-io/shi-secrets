@@ -18,3 +18,8 @@ DerivedData/
 
 # TestScratch (CoreKitTestSupport): every test writes its scratch tree under <package>/.tests, never tracked.
 .tests/
+
+# fleet test scratch and run output — generated, never committed (aligned with CoreKit)
+reports/
+graphify-out/
+build/
