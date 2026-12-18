@@ -14,8 +14,7 @@ import Testing
 struct EntitlementConfigTests {
 
     private func sign(_ payload: EntitlementConfig.Payload, with key: Curve25519.Signing.PrivateKey) throws -> (Data, Data) {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys]
+        let encoder = JSONEncoder.secretsSorted
         let bytes = try encoder.encode(payload)
         let sig = try key.signature(for: bytes)
         return (bytes, Data(sig))

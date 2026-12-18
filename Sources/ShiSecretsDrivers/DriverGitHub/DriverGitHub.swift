@@ -98,7 +98,7 @@ public struct DriverGitHub: SecretRotationDriver {
             }
             let decoded: GitHubCreateTokenResponse
             do {
-                decoded = try JSONDecoder().decode(GitHubCreateTokenResponse.self, from: response.body)
+                decoded = try JSONDecoder.secrets.decode(GitHubCreateTokenResponse.self, from: response.body)
             } catch {
                 return .failed(
                     reason: "github rotated at vendor but response missing required field " +

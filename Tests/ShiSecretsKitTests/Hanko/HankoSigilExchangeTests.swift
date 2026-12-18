@@ -97,7 +97,7 @@ struct SigilEmitTests {
             hankoJWTProof: "p",
             machineIDEmitting: "A"
         )
-        let enc = JSONEncoder()
+        let enc = JSONEncoder.secrets
         let data = try enc.encode(env)
         let raw = String(data: data, encoding: .utf8) ?? ""
         #expect(!raw.lowercased().contains("cached_token"))

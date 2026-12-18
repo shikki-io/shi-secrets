@@ -11,8 +11,8 @@ struct RefreshPolicyTests {
     @Test("RefreshPolicy round-trips through JSON")
     func test_refreshPolicy_codableRoundTrip() throws {
         let original = RefreshPolicy(ttlSeconds: 3_600, refreshBeforeSeconds: 1_800, revocationSLAMSeconds: 500)
-        let data = try JSONEncoder().encode(original)
-        let decoded = try JSONDecoder().decode(RefreshPolicy.self, from: data)
+        let data = try JSONEncoder.secrets.encode(original)
+        let decoded = try JSONDecoder.secrets.decode(RefreshPolicy.self, from: data)
         #expect(decoded == original)
     }
 
@@ -63,8 +63,8 @@ struct RefreshPolicyTests {
     @Test("ConsumerKind round-trips through JSON")
     func test_consumerKind_codableRoundTrip() throws {
         for kind in ConsumerKind.allCases {
-            let data = try JSONEncoder().encode(kind)
-            let decoded = try JSONDecoder().decode(ConsumerKind.self, from: data)
+            let data = try JSONEncoder.secrets.encode(kind)
+            let decoded = try JSONDecoder.secrets.decode(ConsumerKind.self, from: data)
             #expect(decoded == kind)
         }
     }

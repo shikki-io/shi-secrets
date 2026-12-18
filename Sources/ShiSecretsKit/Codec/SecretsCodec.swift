@@ -67,6 +67,13 @@ extension JSONEncoder {
         return encoder
     }
 
+    /// Stable key order with ISO-8601 dates: fixtures compared byte for byte.
+    public static var secretsISO8601Sorted: JSONEncoder {
+        let encoder = secretsSorted
+        encoder.dateEncodingStrategy = .iso8601
+        return encoder
+    }
+
     /// Run-state files read by other tools, which expect snake_case keys.
     public static var secretsSnakeCase: JSONEncoder {
         let encoder = secretsISO8601Pretty

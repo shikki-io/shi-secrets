@@ -68,12 +68,12 @@ struct SafetyFixV0_4_3Tests {
             serverURL: URL(string: "https://vw.obyw.one")!,
             boundSystemName: "mac-laptop-shikki"
         )
-        let data = try JSONEncoder().encode(creds)
+        let data = try JSONEncoder.secrets.encode(creds)
         let json = String(data: data, encoding: .utf8) ?? ""
         #expect(json.contains("\"bound_system_name\""))
         #expect(json.contains("mac-laptop-shikki"))
 
-        let decoded = try JSONDecoder().decode(VaultwardenCredentials.self, from: data)
+        let decoded = try JSONDecoder.secrets.decode(VaultwardenCredentials.self, from: data)
         #expect(decoded.boundSystemName == "mac-laptop-shikki")
     }
 
@@ -82,7 +82,7 @@ struct SafetyFixV0_4_3Tests {
         let legacyJSON = """
         {"client_id":"user.legacy","client_secret":"old","server_url":"https://vw.obyw.one"}
         """
-        let creds = try JSONDecoder().decode(
+        let creds = try JSONDecoder.secrets.decode(
             VaultwardenCredentials.self,
             from: legacyJSON.data(using: .utf8)!
         )

@@ -90,7 +90,7 @@ struct VaultAuthWireDispatchTests {
         let response = await dispatcher.dispatch(request(method), peerUid: UInt32(geteuid()))
         let frame = try encodeWireFrame(response)
         let (body, _) = try #require(extractNextFrame(from: frame))
-        let decoded = try JSONDecoder().decode(WireResponse.self, from: body)
+        let decoded = try JSONDecoder.secrets.decode(WireResponse.self, from: body)
         return try #require(decoded.error, "\(method) must fail")
     }
 

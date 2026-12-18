@@ -86,7 +86,7 @@ public struct DriverBrevo: SecretRotationDriver {
             }
             let decoded: BrevoCreateKeyResponse
             do {
-                decoded = try JSONDecoder().decode(BrevoCreateKeyResponse.self, from: response.body)
+                decoded = try JSONDecoder.secrets.decode(BrevoCreateKeyResponse.self, from: response.body)
             } catch {
                 return .failed(
                     reason: "brevo rotated at vendor but response missing required field " +

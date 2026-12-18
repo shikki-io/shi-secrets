@@ -21,8 +21,8 @@ struct WireTests {
             .object(["k": .string("v"), "n": .int(5)]),
         ]
         for v in cases {
-            let encoded = try JSONEncoder().encode(v)
-            let decoded = try JSONDecoder().decode(JSONValue.self, from: encoded)
+            let encoded = try JSONEncoder.secrets.encode(v)
+            let decoded = try JSONDecoder.secrets.decode(JSONValue.self, from: encoded)
             #expect(decoded == v, "round-trip lost \(v) → \(decoded)")
         }
     }
@@ -68,8 +68,8 @@ struct WireTests {
     @Test("WireResponse with result encodes correctly")
     func test_wireResponse_resultVariant() throws {
         let resp = WireResponse(id: "req-1", result: .string("ok"))
-        let data = try JSONEncoder().encode(resp)
-        let decoded = try JSONDecoder().decode(WireResponse.self, from: data)
+        let data = try JSONEncoder.secrets.encode(resp)
+        let decoded = try JSONDecoder.secrets.decode(WireResponse.self, from: data)
         #expect(decoded == resp)
         #expect(decoded.result == .string("ok"))
         #expect(decoded.error == nil)
@@ -81,8 +81,8 @@ struct WireTests {
             id: "req-1",
             error: WireError(code: WireErrorCode.denied, message: "Caller denied")
         )
-        let data = try JSONEncoder().encode(resp)
-        let decoded = try JSONDecoder().decode(WireResponse.self, from: data)
+        let data = try JSONEncoder.secrets.encode(resp)
+        let decoded = try JSONDecoder.secrets.decode(WireResponse.self, from: data)
         #expect(decoded == resp)
         #expect(decoded.result == nil)
         #expect(decoded.error?.code == WireErrorCode.denied)

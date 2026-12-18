@@ -309,8 +309,7 @@ struct BrokerDaemonTests {
             issuedAt: Date(timeIntervalSince1970: 1_777_000_000),
             tools: []
         )
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
+        let encoder = JSONEncoder.secretsISO8601
         let bytes = try encoder.encode(manifest)
         let sig = try manifestKey.signature(for: bytes)
 

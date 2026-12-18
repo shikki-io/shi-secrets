@@ -45,9 +45,7 @@ struct ManifestVerifierTests {
                 ),
             ]
         )
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        encoder.outputFormatting = [.sortedKeys]
+        let encoder = JSONEncoder.secretsISO8601Sorted
         let bytes = try encoder.encode(manifest)
         let sig = try privateKey.signature(for: bytes)
         return (verifier, bytes, Data(sig))

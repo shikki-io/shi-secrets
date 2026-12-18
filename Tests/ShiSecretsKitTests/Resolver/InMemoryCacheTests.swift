@@ -15,17 +15,16 @@ private final class TestClock: Sendable {
 struct InMemoryCacheTests {
 
     // Helper: build a URI without going through the parser.
-    private func uri(_ ns: String, _ key: String) -> ShiSecretURI {
+    private func uri(_ ns: String, _ key: String) throws(ShiSecretURI.ParseError) -> ShiSecretURI {
         // The parser is the only constructor — use it.
-        // swiftlint:disable:next force_try
-        try! ShiSecretURI.parse("shi-secret://\(ns)/\(key)")
+        try ShiSecretURI.parse("shi-secret://\(ns)/\(key)")
     }
 
     @Test("stores + retrieves before TTL expiry")
-    func storesAndRetrievesBeforeTTL() async {
+    func storesAndRetrievesBeforeTTL() async throws {
         let now = Date(timeIntervalSinceReferenceDate: 1000)
         let cache = InMemoryCache(ttl: 30, clock: { now })
-        let key = uri("obyw", "pb-admin")
+        let key = try uri("obyw", "pb-admin")
         await cache.set(key, .init(plaintext: "hello"))
 
         let got = await cache.get(key)
@@ -33,10 +32,10 @@ struct InMemoryCacheTests {
     }
 
     @Test("returns nil + evicts after TTL expiry")
-    func evictsAfterTTL() async {
+    func evictsAfterTTL() async throws {
         let clock = TestClock(Date(timeIntervalSinceReferenceDate: 1000))
         let cache = InMemoryCache(ttl: 30, clock: { clock.now() })
-        let key = uri("obyw", "pb-admin")
+        let key = try uri("obyw", "pb-admin")
         await cache.set(key, .init(plaintext: "hello"))
 
         // Advance past TTL.
@@ -50,10 +49,10 @@ struct InMemoryCacheTests {
     }
 
     @Test("invalidate removes entry")
-    func invalidateRemovesEntry() async {
+    func invalidateRemovesEntry() async throws {
         let now = Date(timeIntervalSinceReferenceDate: 1000)
         let cache = InMemoryCache(ttl: 30, clock: { now })
-        let key = uri("obyw", "pb-admin")
+        let key = try uri("obyw", "pb-admin")
         await cache.set(key, .init(plaintext: "hello"))
 
         await cache.invalidate(key)
@@ -62,11 +61,11 @@ struct InMemoryCacheTests {
     }
 
     @Test("evictExpired clears expired in bulk")
-    func evictExpiredBulk() async {
+    func evictExpiredBulk() async throws {
         let clock = TestClock(Date(timeIntervalSinceReferenceDate: 1000))
         let cache = InMemoryCache(ttl: 30, clock: { clock.now() })
-        await cache.set(uri("obyw", "a"), .init(plaintext: "a"))
-        await cache.set(uri("obyw", "b"), .init(plaintext: "b"))
+        await cache.set(try uri("obyw", "a"), .init(plaintext: "a"))
+        await cache.set(try uri("obyw", "b"), .init(plaintext: "b"))
         let preCount = await cache.count()
         #expect(preCount == 2)
 
@@ -84,7 +83,7 @@ struct InMemoryCacheTests {
 
         let cache = InMemoryCache(ttl: 30)
         for i in 0..<10 {
-            await cache.set(uri("obyw", "k\(i)"), .init(plaintext: "\(marker)-\(i)"))
+            await cache.set(try uri("obyw", "k\(i)"), .init(plaintext: "\(marker)-\(i)"))
         }
 
         for (place, old) in zip(places, before) {

@@ -43,13 +43,12 @@ struct ScopeBlastRadiusDeniedReasonTests {
             reason: .scopeBlastRadiusDenied,
             llmTouched: false
         )
-        let enc = JSONEncoder()
-        enc.outputFormatting = [.sortedKeys]
+        let enc = JSONEncoder.secretsSorted
         let data = try enc.encode(row)
         let raw = String(data: data, encoding: .utf8) ?? ""
         #expect(raw.contains("scope_blast_radius_denied"))
 
-        let decoded = try JSONDecoder().decode(AuditRow.self, from: data)
+        let decoded = try JSONDecoder.secrets.decode(AuditRow.self, from: data)
         #expect(decoded.reason == .scopeBlastRadiusDenied)
     }
 

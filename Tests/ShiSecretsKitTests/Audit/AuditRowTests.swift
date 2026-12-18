@@ -57,10 +57,8 @@ struct AuditRowTests {
         #expect(!reason.rawValue.contains(" "))
 
         // Round-trip through Codable preserves all fields.
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
+        let encoder = JSONEncoder.secretsISO8601
+        let decoder = JSONDecoder.secretsISO8601
         let data = try encoder.encode(row)
         let decoded = try decoder.decode(AuditRow.self, from: data)
         #expect(decoded == row)

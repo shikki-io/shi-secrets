@@ -123,8 +123,7 @@ struct SecurityScenariosE2ETests {
         defer { Task { await E2ESupport.tearDown(stack) } }
 
         // Load a valid manifest first.
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
+        let encoder = JSONEncoder.secretsISO8601
         let m = ManifestVerifier.Manifest(
             version: "v1.0", issuedAt: Date(timeIntervalSince1970: 1_777_000_000), tools: []
         )

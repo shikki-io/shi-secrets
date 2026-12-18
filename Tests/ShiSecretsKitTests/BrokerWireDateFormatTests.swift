@@ -34,14 +34,12 @@ final class BrokerWireDateFormatTests: XCTestCase {
     }
 
     private var isoDecoder: JSONDecoder {
-        let d = JSONDecoder()
-        d.dateDecodingStrategy = .iso8601
+        let d = JSONDecoder.secretsISO8601
         return d
     }
 
     private var isoEncoder: JSONEncoder {
-        let e = JSONEncoder()
-        e.dateEncodingStrategy = .iso8601
+        let e = JSONEncoder.secretsISO8601
         return e
     }
 

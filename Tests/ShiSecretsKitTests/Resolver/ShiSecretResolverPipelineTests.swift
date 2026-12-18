@@ -27,9 +27,8 @@ private actor SpyBackend: SecretsBackend {
 @Suite("ShiSecretResolver — 6-step pipeline (TP-SSEC-04)")
 struct ShiSecretResolverPipelineTests {
 
-    private func uri(_ ns: String, _ key: String) -> ShiSecretURI {
-        // swiftlint:disable:next force_try
-        try! ShiSecretURI.parse("shi-secret://\(ns)/\(key)")
+    private func uri(_ ns: String, _ key: String) throws(ShiSecretURI.ParseError) -> ShiSecretURI {
+        try ShiSecretURI.parse("shi-secret://\(ns)/\(key)")
     }
 
     @Test("pipeline resolves uri via cache → ACL → broker → backend → audit → cache")
@@ -48,7 +47,7 @@ struct ShiSecretResolverPipelineTests {
         )
 
         let value = try await resolver.resolve(
-            uri: uri("obyw", "pb-admin"),
+            uri: try uri("obyw", "pb-admin"),
             caller: PeerCredential(id: "test")
         )
 
@@ -86,7 +85,7 @@ struct ShiSecretResolverPipelineTests {
             auditLog: AuditLog(sink: sink)
         )
 
-        let u = uri("obyw", "pb-admin")
+        let u = try uri("obyw", "pb-admin")
         _ = try await resolver.resolve(uri: u, caller: PeerCredential(id: "test"))
         _ = try await resolver.resolve(uri: u, caller: PeerCredential(id: "test"))
 
@@ -119,7 +118,7 @@ struct ShiSecretResolverPipelineTests {
 
         do {
             _ = try await resolver.resolve(
-                uri: uri("obyw", "pb-admin"),
+                uri: try uri("obyw", "pb-admin"),
                 caller: PeerCredential(id: "test")
             )
             Issue.record("Expected AuditLogUnreachableError")

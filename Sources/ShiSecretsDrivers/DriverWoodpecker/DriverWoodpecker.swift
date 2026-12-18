@@ -202,7 +202,7 @@ public struct DriverWoodpecker: SecretRotationDriver {
         }
         let decoded: WoodpeckerMintResponse
         do {
-            decoded = try JSONDecoder().decode(WoodpeckerMintResponse.self, from: response.body)
+            decoded = try JSONDecoder.secrets.decode(WoodpeckerMintResponse.self, from: response.body)
         } catch {
             throw DriverHTTPError.transportFailed(message: "woodpecker mint response malformed: \(error)")
         }
@@ -242,7 +242,7 @@ public struct DriverWoodpecker: SecretRotationDriver {
         }
         let decoded: WoodpeckerMintResponse
         do {
-            decoded = try JSONDecoder().decode(WoodpeckerMintResponse.self, from: response.body)
+            decoded = try JSONDecoder.secrets.decode(WoodpeckerMintResponse.self, from: response.body)
         } catch {
             throw DriverHTTPError.transportFailed(message: "woodpecker mint response malformed: \(error)")
         }

@@ -205,10 +205,8 @@ struct P0ProtocolBugFixTests {
         }
 
         // Simulate what ProductionBrokerClient.list() does: decode each item as VaultEntryRef.
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
+        let encoder = JSONEncoder.secretsISO8601
+        let decoder = JSONDecoder.secretsISO8601
 
         var decodeError: Error? = nil
         for item in items {

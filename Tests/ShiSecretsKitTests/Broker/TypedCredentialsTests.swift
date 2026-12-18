@@ -18,8 +18,8 @@ struct TypedCredentialsTests {
             password: "p4ssw0rd",
             sslMode: "verify-full"
         )
-        let data = try JSONEncoder().encode(original)
-        let decoded = try JSONDecoder().decode(DBCredentials.self, from: data)
+        let data = try JSONEncoder.secrets.encode(original)
+        let decoded = try JSONDecoder.secrets.decode(DBCredentials.self, from: data)
         #expect(decoded == original)
     }
 
@@ -27,8 +27,8 @@ struct TypedCredentialsTests {
     func test_dbCredentials_sslModeOptional() throws {
         let original = DBCredentials(host: "h", port: 1, database: "d", user: "u", password: "p")
         #expect(original.sslMode == nil)
-        let data = try JSONEncoder().encode(original)
-        let decoded = try JSONDecoder().decode(DBCredentials.self, from: data)
+        let data = try JSONEncoder.secrets.encode(original)
+        let decoded = try JSONDecoder.secrets.decode(DBCredentials.self, from: data)
         #expect(decoded.sslMode == nil)
     }
 
@@ -36,8 +36,8 @@ struct TypedCredentialsTests {
     func test_oauthPair_codableRoundTrip_noRefresh() throws {
         let expiry = Date(timeIntervalSince1970: 1_700_000_000)
         let original = OAuthPair(accessToken: "atk", refreshToken: nil, scope: nil, expiresAt: expiry)
-        let data = try JSONEncoder().encode(original)
-        let decoded = try JSONDecoder().decode(OAuthPair.self, from: data)
+        let data = try JSONEncoder.secrets.encode(original)
+        let decoded = try JSONDecoder.secrets.decode(OAuthPair.self, from: data)
         #expect(decoded == original)
         #expect(decoded.refreshToken == nil)
         #expect(decoded.scope == nil)
@@ -47,8 +47,8 @@ struct TypedCredentialsTests {
     func test_oauthPair_codableRoundTrip_full() throws {
         let expiry = Date(timeIntervalSince1970: 1_700_000_000)
         let original = OAuthPair(accessToken: "atk", refreshToken: "rtk", scope: "read:db write:audit", expiresAt: expiry)
-        let data = try JSONEncoder().encode(original)
-        let decoded = try JSONDecoder().decode(OAuthPair.self, from: data)
+        let data = try JSONEncoder.secrets.encode(original)
+        let decoded = try JSONDecoder.secrets.decode(OAuthPair.self, from: data)
         #expect(decoded == original)
     }
 
@@ -65,8 +65,8 @@ struct TypedCredentialsTests {
             ],
             expiresAt: expiry
         )
-        let data = try JSONEncoder().encode(original)
-        let decoded = try JSONDecoder().decode(ConnectionBundle.self, from: data)
+        let data = try JSONEncoder.secrets.encode(original)
+        let decoded = try JSONDecoder.secrets.decode(ConnectionBundle.self, from: data)
         #expect(decoded == original)
     }
 

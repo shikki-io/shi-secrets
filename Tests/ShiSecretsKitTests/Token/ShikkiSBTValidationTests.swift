@@ -155,8 +155,7 @@ struct ShikkiSBTValidationTests {
     func serializedOutput_neverContainsExpiresAt() throws {
         let claims = Self.validClaims()
         try claims.validate()
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
+        let encoder = JSONEncoder.secretsISO8601
         let data = try encoder.encode(claims)
         let json = String(data: data, encoding: .utf8) ?? ""
         #expect(

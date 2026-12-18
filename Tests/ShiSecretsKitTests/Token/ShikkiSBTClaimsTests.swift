@@ -32,8 +32,8 @@ struct ShikkiSBTClaimsTests {
         arguments: [ShikkiSBT.Op.read, ShikkiSBT.Op.rotate]
     )
     func opEnumReadAndRotateAccepted(op: ShikkiSBT.Op) throws {
-        let data = try JSONEncoder().encode(op)
-        let decoded = try JSONDecoder().decode(ShikkiSBT.Op.self, from: data)
+        let data = try JSONEncoder.secrets.encode(op)
+        let decoded = try JSONDecoder.secrets.decode(ShikkiSBT.Op.self, from: data)
         #expect(decoded == op)
         // The wire format is a lowercase string literal.
         let raw = String(data: data, encoding: .utf8)
@@ -47,7 +47,7 @@ struct ShikkiSBTClaimsTests {
     func opEnumArbitraryStringRejected(raw: String) throws {
         let payload = "\"\(raw)\"".data(using: .utf8)!
         #expect(throws: DecodingError.self) {
-            _ = try JSONDecoder().decode(ShikkiSBT.Op.self, from: payload)
+            _ = try JSONDecoder.secrets.decode(ShikkiSBT.Op.self, from: payload)
         }
     }
 }

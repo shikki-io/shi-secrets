@@ -80,8 +80,7 @@ struct TokenRegistryInsertTests {
 
         // Encode the stored row and verify no key named `bytes`,
         // `envelope`, or `token` appears in the JSON.
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
+        let encoder = JSONEncoder.secretsISO8601
         let data = try encoder.encode(persisted)
         let json = String(data: data, encoding: .utf8) ?? ""
         #expect(!json.contains("\"bytes\""))

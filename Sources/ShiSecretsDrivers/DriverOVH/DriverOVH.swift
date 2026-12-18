@@ -78,7 +78,7 @@ public struct DriverOVH: SecretRotationDriver {
             }
             let decoded: OVHCreateCredentialResponse
             do {
-                decoded = try JSONDecoder().decode(OVHCreateCredentialResponse.self, from: response.body)
+                decoded = try JSONDecoder.secrets.decode(OVHCreateCredentialResponse.self, from: response.body)
             } catch {
                 return .failed(
                     reason: "ovh rotated at vendor but response missing required field " +
