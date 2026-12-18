@@ -197,10 +197,18 @@ public func reportVaultAuthRequired(_ error: Swift.Error, json: Bool) -> Int32? 
     } else {
         return nil
     }
+    var failure: String?
     if json {
-        print(auth.jsonString)
+        do {
+            print(try auth.jsonString)
+        } catch {
+            failure = String(describing: error)
+        }
     } else {
-        FileHandle.standardError.write(Data(("ERROR: " + auth.message + "\n").utf8))
+        failure = auth.message
+    }
+    if let failure {
+        FileHandle.standardError.write(Data(("ERROR: " + failure + "\n").utf8))
     }
     return auth.exitCode
 }

@@ -41,6 +41,13 @@ import ShiSecretsKit
 
 // MARK: - Typed Codable response models
 
+/// The JSON object posted to /api/user/token.
+private struct WoodpeckerMintRequest: Encodable {
+    let repo: String
+    let branch: String
+    let ttl: Int
+}
+
 /// The JSON object Woodpecker returns on a successful POST /api/user/token.
 private struct WoodpeckerMintResponse: Decodable {
     let id: String
@@ -140,7 +147,6 @@ public struct DriverWoodpecker: SecretRotationDriver {
         guard let parsed = DriverWoodpecker.parseScope(entry.scope) else {
             return .failed(reason: "woodpecker invalid_scope: \(entry.scope)")
         }
-        // Resolve admin token from vault — never plaintext config.
         guard let bw = bwClient else {
             return .failed(reason: "woodpecker vault_misconfigured: bwClient not wired — admin token unavailable")
         }
@@ -180,12 +186,7 @@ public struct DriverWoodpecker: SecretRotationDriver {
         repo: String, branch: String, ttl: Int, adminToken: String
     ) async throws -> (id: String, value: String, ttl: Int) {
         let effectiveTTL = min(ttl, Self.maxTokenTTL)
-        let bodyObj: [String: Any] = [
-            "repo":   repo,
-            "branch": branch,
-            "ttl":    effectiveTTL,
-        ]
-        let body = try JSONSerialization.data(withJSONObject: bodyObj)
+        let body = try JSONEncoder.secrets.encode(WoodpeckerMintRequest(repo: repo, branch: branch, ttl: effectiveTTL))
         let request = DriverHTTPRequest(
             method: "POST",
             url: serverURL + "/api/user/token",
@@ -199,8 +200,6 @@ public struct DriverWoodpecker: SecretRotationDriver {
         guard response.status == 200 || response.status == 201 else {
             throw DriverHTTPError.transportFailed(message: "woodpecker mint http \(response.status)")
         }
-        // Typed decode — fail loudly if the response is missing required fields
-        // so a decode error is not silently swallowed as a false success.
         let decoded: WoodpeckerMintResponse
         do {
             decoded = try JSONDecoder().decode(WoodpeckerMintResponse.self, from: response.body)
@@ -230,12 +229,7 @@ public struct DriverWoodpecker: SecretRotationDriver {
     @discardableResult
     public func mint(repo: String, branch: String, ttl: Int) async throws -> (id: String, value: String, ttl: Int) {
         let effectiveTTL = min(ttl, Self.maxTokenTTL)
-        let bodyObj: [String: Any] = [
-            "repo":   repo,
-            "branch": branch,
-            "ttl":    effectiveTTL,
-        ]
-        let body = try JSONSerialization.data(withJSONObject: bodyObj)
+        let body = try JSONEncoder.secrets.encode(WoodpeckerMintRequest(repo: repo, branch: branch, ttl: effectiveTTL))
         let request = DriverHTTPRequest(
             method: "POST",
             url: serverURL + "/api/user/token",
@@ -246,7 +240,6 @@ public struct DriverWoodpecker: SecretRotationDriver {
         guard response.status == 200 || response.status == 201 else {
             throw DriverHTTPError.transportFailed(message: "woodpecker mint http \(response.status)")
         }
-        // Typed decode — fail loudly if the response is missing required fields.
         let decoded: WoodpeckerMintResponse
         do {
             decoded = try JSONDecoder().decode(WoodpeckerMintResponse.self, from: response.body)

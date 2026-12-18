@@ -38,8 +38,6 @@ struct AllVendorsAnomalyTests {
                 body: try! JSONSerialization.data(withJSONObject: ["token": "ghp_new"])
             )
         )
-        // Brevo + GitHub require an admin credential resolved from vault.
-        // Seed a fake entry so the driver can resolve it without network access.
         let bw = RecordingBWClient()
         await bw.seedGet(name: "BREVO_API_KEY", fields: ["value": "fake-brevo-admin-key"])
         await bw.seedGet(name: "GITHUB_ADMIN_TOKEN", fields: ["value": "ghp_fake-admin-token"])  // shi-doctor: secret-scan exempt — fake fixture value

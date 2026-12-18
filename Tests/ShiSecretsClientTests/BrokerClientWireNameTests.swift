@@ -154,7 +154,6 @@ struct BrokerClientWireNameTests {
     @Test("TCP-WN-05: rotate(name:) sends secret.rotate wire name")
     func test_rotate_sendsSecretRotateWireName() async throws {
         let path = Self.tmpSocketPath()
-        // Provide a valid RotationResult JSON so the client decode succeeds.
         let rotateResult: JSONValue = .object([
             "secretName":   .string("test-key"),
             "oldJtiSuffix": .string("abcd"),

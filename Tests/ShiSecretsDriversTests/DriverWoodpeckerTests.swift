@@ -71,10 +71,6 @@ struct DriverWoodpeckerTests {
 
     @Test("T-WPD-03: rotate mints new token + writes back; revoke is caller's responsibility")
     func test_rotate_mintsNew_writesBack_noRevokeInsideRotate() async {
-        // rotate() must no longer call DELETE itself — that is the caller's
-        // responsibility (BrokerWireDispatch calls invalidate(previous:) after
-        // applyRotation). This test verifies that rotate() only issues POST
-        // (mint) and does NOT issue DELETE.
         let http = RecordingTransport()
         let rawToken = String(repeating: "b", count: 64)
         await http.queue(
@@ -94,7 +90,6 @@ struct DriverWoodpeckerTests {
         #expect(!writes.isEmpty)
         let firstFields = writes.first?.fields ?? [:]
         #expect(firstFields["token"] != nil || firstFields["value"] != nil)
-        // Only POST (mint) must have been issued. DELETE is NOT sent by rotate().
         let requests = await http.requests()
         #expect(requests.contains(where: { $0.method == "POST" && $0.url.contains("/api/user/token") }))
         #expect(!requests.contains(where: { $0.method == "DELETE" }),

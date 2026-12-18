@@ -462,17 +462,10 @@ public actor VaultwardenClient {
     /// fresh one rather than re-awaiting a dead task.
     private func validToken() async throws -> String {
         if let token = await sessionCache.currentToken() { return token }
-        // Re-check AFTER the suspension above: another caller may have started
-        // a renewal while this one was suspended. There is no `await` between
-        // this check and the assignment below, so no second renewal can slip in.
         if let running = inFlightRenewal { return try await running.value }
 
         let renewal = Task<String, Error> { [self] in
-            // Clear on every exit path (success, throw) BEFORE any waiter
-            // resumes: this runs on the actor, so there is no gap in which a
-            // new caller could observe a finished task.
             defer { inFlightRenewal = nil }
-            // The cache may have been filled (unlock, connect) while queued.
             if let token = await sessionCache.currentToken() { return token }
             try await refreshToken()
             guard let token = await sessionCache.currentToken() else {

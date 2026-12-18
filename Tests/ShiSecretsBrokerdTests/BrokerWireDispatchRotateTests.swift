@@ -1,3 +1,4 @@
+import CoreKit
 import Crypto
 import Foundation
 @testable import ShiSecretsBrokerd
@@ -60,7 +61,7 @@ struct BrokerWireDispatchRotateTests {
     // MARK: - Helpers
 
     private func socketPath() -> String {
-        "/tmp/sh-rot-\(UUID().uuidString.prefix(8)).s"
+        URL(filePath: PathVocabulary.filesystemRoot).appending(components: "tmp", "sh-rot-\(UUID().uuidString.prefix(8)).s").path
     }
 
     /// Builds a full in-process dispatcher with one registered mock driver.
@@ -68,7 +69,7 @@ struct BrokerWireDispatchRotateTests {
     ///   - vendor: the vendor string to register the driver under.
     ///   - outcome: what the driver returns from `rotate(entry:trigger:)`.
     ///   - seedEntry: when non-nil, seeds an entry in the engine under that name.
-    ///   - seedScope: scope used when seeding the entry (default: "\(vendor)/KEY").
+    ///   - seedScope: scope used when seeding the entry (default: [vendor, "KEY"].joined(separator: PathVocabulary.wireSeparator)).
     ///   - systemScopePolicy: optional ScopePolicy; nil means no path restriction.
     ///   - ownerUid: the UID that owns the daemon (default: current euid).
     private func makeDispatcher(
@@ -98,7 +99,7 @@ struct BrokerWireDispatchRotateTests {
             drivers: drivers, audit: audit, seams: seams, registry: registry
         )
         if let name = seedEntry {
-            let scope = seedScope ?? "\(vendor)/KEY"
+            let scope = seedScope ?? [vendor, "KEY"].joined(separator: PathVocabulary.wireSeparator)
             await engine.seed(entry: VaultEntryRef(
                 name: name,
                 scope: scope,
@@ -120,19 +121,14 @@ struct BrokerWireDispatchRotateTests {
         let socket = UnixSocketServer(config: config)
         let bwClient = InMemoryBWClient()
         await bwClient.activate()
-        // Unlock the vault so dispatchSecretRotate passes the isVaultUnlocked gate.
         try await bwClient.unlock(masterPassword: "test-unlock", email: "test@rotate")
-        // Mirror the engine seed into the vault so the dispatcher can resolve the
-        // entry via bwClient.get() (the production lookup path post-fix).
         if let name = seedEntry {
-            let scope = seedScope ?? "\(vendor)/KEY"
+            let scope = seedScope ?? [vendor, "KEY"].joined(separator: PathVocabulary.wireSeparator)
             await bwClient.seedFakeEntry(
                 name: name,
                 fields: ["scope": scope, "value": "test-credential"]
             )
         }
-        // Seed any explicit bwClient entries (used by TR-08 and similar tests that
-        // need custom vault content without a corresponding engine seed).
         for (name, fields) in bwSeedEntries {
             await bwClient.seedFakeEntry(name: name, fields: fields)
         }
@@ -194,7 +190,6 @@ struct BrokerWireDispatchRotateTests {
 
     @Test("TR-02: unknown secret — engine has no entry → wire error invalidParams")
     func test_rotate_unknownSecret_returnsInvalidParams() async throws {
-        // No seedEntry — engine registry is empty.
         let (dispatcher, _, _, socket) = try await makeDispatcher(vendor: "ovh", outcome: .rotated)
         defer { Task { await socket.shutdown() } }
 
@@ -214,12 +209,11 @@ struct BrokerWireDispatchRotateTests {
 
     @Test("TR-03: no driver registered for vendor → wire error denied (not a fake success)")
     func test_rotate_noDriverRegistered_returnsDenied() async throws {
-        // Entry is seeded with vendor "brevo" but only "ovh" driver is registered.
         let (dispatcher, _, _, socket) = try await makeDispatcher(
-            vendor: "ovh",     // driver registered under "ovh"
+            vendor: "ovh",
             outcome: .rotated,
             seedEntry: "BREVO_API_KEY",
-            seedScope: "brevo/BREVO_API_KEY"   // vendor derived = "brevo"
+            seedScope: "brevo/BREVO_API_KEY"
         )
         defer { Task { await socket.shutdown() } }
 
@@ -267,8 +261,6 @@ struct BrokerWireDispatchRotateTests {
 
     @Test("TR-05: path outside ScopePolicy blast-radius → wire error invalidParams")
     func test_rotate_scopePolicyDenied_returnsError() async throws {
-        // ScopePolicy("mac-laptop") permits only shi/system/mac-laptop/** and shi/shared/**.
-        // "OVH_APP_KEY" is outside that blast-radius.
         let policy = ScopePolicy(systemName: "mac-laptop")
         let (dispatcher, _, _, socket) = try await makeDispatcher(
             vendor: "ovh",
@@ -313,7 +305,6 @@ struct BrokerWireDispatchRotateTests {
         #expect(resp.error != nil, "TR-06: expected error on driver failure")
         #expect(resp.error?.code == WireErrorCode.internalError,
                 "TR-06: driver failure must surface as internalError")
-        // Audit deny row with rotationFailed reason must be written.
         let rows = await audit.all()
         let denyRow = rows.first { $0.op == .rotate && $0.allow == .deny && $0.reason == .rotationFailed }
         #expect(denyRow != nil, "TR-06: driver failure must write audit deny + rotationFailed")
@@ -333,7 +324,7 @@ struct BrokerWireDispatchRotateTests {
 
         let req = WireRequest(
             method: "secret.rotate",
-            params: .object([:]),  // missing "name"
+            params: .object([:]),
             id: "tr-07"
         )
         let resp = await dispatcher.dispatch(req, peerUid: UInt32(geteuid()))
@@ -347,15 +338,10 @@ struct BrokerWireDispatchRotateTests {
 
     @Test("TR-08: vault entry has no 'scope' field → denied error with actionable hint")
     func test_rotate_noScopeField_returnsDeniedWithHint() async throws {
-        // A vault entry with only a "value" field and no "scope" field causes the
-        // vendor fallback to use the entry name itself. No driver is registered under
-        // that name, so the result must be a clear `denied` error that tells the
-        // operator how to fix it (add a `scope` field).
         let (dispatcher, _, _, socket) = try await makeDispatcher(
-            vendor: "ovh",      // driver registered under "ovh"
+            vendor: "ovh",
             outcome: .rotated,
-            // No seedEntry — engine is empty.
-            bwSeedEntries: ["MY_API_KEY": ["value": "some-api-key"]]  // no scope field
+            bwSeedEntries: ["MY_API_KEY": ["value": "some-api-key"]]
         )
         defer { Task { await socket.shutdown() } }
 
@@ -369,7 +355,6 @@ struct BrokerWireDispatchRotateTests {
         #expect(resp.error != nil, "TR-08: expected error when vault entry has no scope field")
         #expect(resp.error?.code == WireErrorCode.denied,
                 "TR-08: a missing driver must be denied, not a fake success")
-        // Error message must contain the actionable hint about adding a 'scope' field.
         let message = resp.error?.message ?? ""
         #expect(message.contains("scope"), "TR-08: error must mention the 'scope' field")
     }
@@ -378,11 +363,6 @@ struct BrokerWireDispatchRotateTests {
 
     @Test("TR-09: invalidate throws → rotation succeeds with invalidationWarning field in result")
     func test_rotate_invalidateThrows_succeedsWithWarning() async throws {
-        // The rotation itself succeeds (new credential is live) but the driver's
-        // invalidate() method throws. The dispatcher must:
-        //   1. Still return a successful result (result != nil, error == nil).
-        //   2. Include an "invalidationWarning" field in the result JSON.
-        //   3. Write a deny audit row with reason: .rotationFailed for the invalidation failure.
         let (dispatcher, _, audit, socket) = try await makeDispatcher(
             vendor: "ovh",
             outcome: .rotated,
@@ -399,20 +379,17 @@ struct BrokerWireDispatchRotateTests {
         )
         let resp = await dispatcher.dispatch(req, peerUid: UInt32(geteuid()))
 
-        // Rotation succeeded — result must be present, error must be nil.
         #expect(resp.error == nil, "TR-09: rotation should succeed even when invalidate throws")
         guard let result = resp.result, case .object(let obj) = result else {
             Issue.record("TR-09: result must be a JSON object")
             return
         }
         #expect(obj["secretName"] != nil, "TR-09: secretName must be present")
-        // invalidationWarning must be present when invalidate threw.
         guard case .string(let warning) = obj["invalidationWarning"] else {
             Issue.record("TR-09: invalidationWarning must be a string in result when invalidate throws")
             return
         }
         #expect(!warning.isEmpty, "TR-09: invalidationWarning must be non-empty")
-        // An audit deny row for the invalidation failure must exist.
         let rows = await audit.all()
         let denyRow = rows.first {
             $0.op == .rotate && $0.allow == .deny && $0.reason == .rotationFailed

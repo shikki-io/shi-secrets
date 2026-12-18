@@ -107,9 +107,6 @@ private func makeRenewalClient() throws -> VaultwardenClient {
 @Suite("VaultwardenClient — token renewal succeeds and the call then works", .serialized)
 struct VaultTokenRenewalTests {
 
-    // T-REN-01 ────────────────────────────────────────────────────────────
-    // An EXPIRED token is replaced by a freshly issued one and the data call
-    // goes out authenticated with it.
     @Test("T-REN-01: expired token -> one renewal, data call carries the fresh token")
     func test_ren01_expiredToken_isRenewedAndTheCallSucceeds() async throws {
         RenewalMockProtocol.reset()
@@ -127,8 +124,6 @@ struct VaultTokenRenewalTests {
                 "the data call must authenticate with the token the renewal issued, not the expired one")
     }
 
-    // T-REN-02 ────────────────────────────────────────────────────────────
-    // ABSENT token (nothing ever seeded): same contract.
     @Test("T-REN-02: absent token -> one renewal, data call carries the fresh token")
     func test_ren02_absentToken_isRenewedAndTheCallSucceeds() async throws {
         RenewalMockProtocol.reset()
@@ -142,14 +137,11 @@ struct VaultTokenRenewalTests {
         #expect(RenewalMockProtocol.bearersSeenByCipherEndpoint == issued)
     }
 
-    // T-REN-03 ────────────────────────────────────────────────────────────
-    // A still-valid token is used as is: renewing on every call would hammer
-    // the identity endpoint. Guards the other half of "renews when needed".
     @Test("T-REN-03: valid token -> no renewal, the cached token is used")
     func test_ren03_validToken_isNotRenewed() async throws {
         RenewalMockProtocol.reset()
         let vc = try makeRenewalClient()
-        try await vc.refreshToken()   // mints issued[0] and seeds the cache
+        try await vc.refreshToken()
         #expect(RenewalMockProtocol.issuedTokens.count == 1)
 
         _ = try await vc.listSecrets()
@@ -159,11 +151,6 @@ struct VaultTokenRenewalTests {
         #expect(RenewalMockProtocol.bearersSeenByCipherEndpoint == RenewalMockProtocol.issuedTokens + RenewalMockProtocol.issuedTokens)
     }
 
-    // T-REN-04 ────────────────────────────────────────────────────────────
-    // A burst of concurrent calls on an empty cache is SINGLE-FLIGHT: exactly
-    // one renewal, and every call authenticates with that one token. Without
-    // the in-flight guard the actor re-enters at each await and the burst
-    // mints several tokens.
     @Test("T-REN-04: concurrent burst on an empty cache -> exactly one renewal, shared by all")
     func test_ren04_concurrentBurst_isSingleFlight() async throws {
         RenewalMockProtocol.reset()
@@ -184,9 +171,6 @@ struct VaultTokenRenewalTests {
         #expect(Set(bearers) == Set(issued), "every call must carry the single shared token")
     }
 
-    // T-REN-05 ────────────────────────────────────────────────────────────
-    // A FAILED shared renewal: every waiter sees the error, and the very next
-    // call starts a FRESH renewal instead of re-awaiting the dead task.
     @Test("T-REN-05: failed shared renewal -> all waiters fail, the next call renews afresh")
     func test_ren05_failedSharedRenewal_thenFreshRenewalSucceeds() async throws {
         RenewalMockProtocol.reset()
@@ -210,7 +194,6 @@ struct VaultTokenRenewalTests {
         #expect(outcomes.allSatisfy { $0 }, "every waiter must see the shared tokenExchangeFailed(503)")
         #expect(RenewalMockProtocol.tokenRequests == 1, "the failing burst must share one attempt")
 
-        // Server recovers: the next call must NOT re-await the dead task.
         RenewalMockProtocol.failTokenEndpoint(false)
         let secrets = try await vc.listSecrets()
         #expect(secrets.isEmpty)

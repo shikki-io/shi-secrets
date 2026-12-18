@@ -131,11 +131,6 @@ extension BWClient {
 /// wrapper/dispatch hop). Implementations may mark their conformance
 /// `nonisolated` only if the body is genuinely actor-agnostic.
 public protocol BWClient: BWClientWriteBack, Sendable {
-    // `get(name:)` is inherited from `BWClientWriteBack` (plain `async throws`).
-    // Redeclaring it here with `throws(BWClientError)` gives the protocol two
-    // competing requirements, which asserts in the Swift 6 SILGen. Conformers
-    // still declare the typed form; callers holding an `any BWClient` read
-    // through `fields(named:)`, which restores the typed error.
     /// W3: Create or replace a vault entry. Plaintext via API-key path.
     func set(name: String, value: String) async throws(BWClientError)
     /// W3: Delete a vault entry by name. No-op if not found.

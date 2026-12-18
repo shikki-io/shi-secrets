@@ -538,7 +538,6 @@ public actor BrokerWireDispatcher {
     // MARK: - secret.set (W3 — wired to BWClient.set)
 
     private func dispatchSecretSet(_ request: WireRequest, peerUid: UInt32) async -> WireResponse {
-        // CRIT-2: gate on owner identity before any mutation.
         if let denied = await requireOwner(request, peerUid: peerUid) { return denied }
 
         let params: BrokerWire.SetSecretParams
@@ -576,7 +575,6 @@ public actor BrokerWireDispatcher {
             ))
             return acknowledge(request)
         } catch {
-            // Locked / logged-out is an expected state: named code + remedy.
             if let auth = VaultAuthRequired.classifyBroker(error) {
                 return WireResponse(id: request.id, error: auth.wireError())
             }
@@ -653,7 +651,6 @@ public actor BrokerWireDispatcher {
             ))
             return try reply(request, refs)
         } catch {
-            // Locked / logged-out is an expected state: named code + remedy.
             if let auth = VaultAuthRequired.classifyBroker(error) {
                 return WireResponse(id: request.id, error: auth.wireError())
             }
@@ -667,7 +664,6 @@ public actor BrokerWireDispatcher {
     // MARK: - secret.delete (W3 — wired to BWClient.delete)
 
     private func dispatchSecretDelete(_ request: WireRequest, peerUid: UInt32) async -> WireResponse {
-        // CRIT-2: gate on owner identity before any mutation.
         if let denied = await requireOwner(request, peerUid: peerUid) { return denied }
 
         let params: BrokerWire.NameParams
@@ -702,7 +698,6 @@ public actor BrokerWireDispatcher {
             ))
             return acknowledge(request)
         } catch {
-            // Locked / logged-out is an expected state: named code + remedy.
             if let auth = VaultAuthRequired.classifyBroker(error) {
                 return WireResponse(id: request.id, error: auth.wireError())
             }
@@ -734,7 +729,6 @@ public actor BrokerWireDispatcher {
     ///   - `invalidAt`     : ISO 8601 timestamp when the old credential was
     ///                       replaced (`lastRotated` of the post-rotation entry).
     private func dispatchSecretRotate(_ request: WireRequest, peerUid: UInt32) async -> WireResponse {
-        // CRIT-2: gate on owner identity before any mutation.
         if let denied = await requireOwner(request, peerUid: peerUid) { return denied }
 
         struct RotateParams: Decodable {
@@ -750,7 +744,6 @@ public actor BrokerWireDispatcher {
             ))
         }
 
-        // v0.4.2 @ronin FINDING-1 fix: enforce ScopePolicy on rotate path.
         if let policy = daemon.systemScopePolicy, !policy.canRead(path: params.name) {
             return WireResponse(id: request.id, error: WireError(
                 code: WireErrorCode.invalidParams,
@@ -758,7 +751,6 @@ public actor BrokerWireDispatcher {
             ))
         }
 
-        // Vault must be unlocked before any rotation can proceed.
         let vaultUnlocked = await daemon.bwClient.isVaultUnlocked
         guard vaultUnlocked else {
             return WireResponse(id: request.id, error: WireError(
@@ -767,9 +759,6 @@ public actor BrokerWireDispatcher {
             ))
         }
 
-        // Look up the vault entry via the live BWClient rather than the
-        // in-memory engine registry, so the production path works without
-        // requiring a separate seed step (engine.seed is test-only).
         let fetched = await daemon.bwClient.fields(named: params.name)
         guard case let .success(vaultFields) = fetched else {
             let failure = fetched.failureDescription
@@ -784,9 +773,6 @@ public actor BrokerWireDispatcher {
                 message: "secret.rotate: no secret named '\(params.name)' in vault"
             ))
         }
-        // Build VaultEntryRef from vault fields. The "scope" field identifies
-        // the vendor (e.g. "brevo/BREVO_API_KEY"); fall back to the secret name
-        // when the entry has no explicit scope stored.
         let scope = vaultFields["scope"] ?? params.name
         let entry = VaultEntryRef(
             name: params.name,
@@ -797,19 +783,14 @@ public actor BrokerWireDispatcher {
             rotationDue: Date()
         )
 
-        // Resolve vendor from scope (e.g. "ovh/OVH_APP_KEY" → "ovh").
         let vendorName = RotationEngine.vendor(from: entry.scope)
 
-        // A secret with no driver for its vendor is a clear refusal — not a fake success.
         guard let driver = await daemon.drivers.resolve(vendor: vendorName) else {
-            // Surface an actionable hint when the entry has no `scope` field — the most
-            // common operator mistake. The fallback `scope = params.name` produces a
-            // vendor name that matches no registered driver.
             let noScopeHint: String
             if vaultFields["scope"] == nil {
                 noScopeHint = " The vault entry '\(params.name)' has no 'scope' field. " +
                               "Add a 'scope' field with the vendor prefix, " +
-                              "e.g. \"brevo/\(params.name)\" or \"github/\(params.name)\", then retry."
+                              "in the form <vendor>/\(params.name) (the vendor is brevo or github), then retry."
             } else {
                 noScopeHint = " This secret cannot be rotated automatically."
             }
@@ -820,25 +801,17 @@ public actor BrokerWireDispatcher {
             ))
         }
 
-        // Drive the rotation with a manual trigger.
         let outcome = await driver.rotate(entry: entry, trigger: .manual(op: "secret.rotate"))
         let rotationId = UUID().uuidString
 
-        // Exhaustive outcome mapping — no default arm so a new case is a compile error.
         switch outcome {
         case .rotated:
             do {
                 let rotated = try await daemon.engine.applyRotation(entry: entry)
-                // oldJtiSuffix: last 4 hex chars of the rotation-event UUID (display only).
-                // The engine has no per-entry JTI; this gives the CLI a unique display token.
                 let suffix = String(rotationId.replacingOccurrences(of: "-", with: "").prefix(4))
                 let invalidAtFormatter = ISO8601DateFormatter()
                 invalidAtFormatter.formatOptions = [.withInternetDateTime]
 
-                // Attempt explicit invalidation of the previous credential.
-                // A failure here is not a rotation failure — the new credential is already
-                // live and written to the vault. Surface a warning so the operator can
-                // manually clean up the stale credential via the vendor console.
                 var invalidationWarning: String? = nil
                 do {
                     try await driver.invalidate(previous: entry)
@@ -859,10 +832,6 @@ public actor BrokerWireDispatcher {
                     ))
                 }
 
-                // RotationResult lives in ShiSecretsClient (not imported here by design).
-                // Build the wire payload as a JSONValue object that ProductionBrokerClient
-                // will decode with decodeResult(_:as:RotationResult.self) on its side.
-                // Field names must match RotationResult's CodingKeys exactly.
                 var resultObj: [String: JSONValue] = [
                     "secretName":   .string(rotated.name),
                     "oldJtiSuffix": .string(suffix),
@@ -873,7 +842,6 @@ public actor BrokerWireDispatcher {
                 }
                 let resultJSON: JSONValue = .object(resultObj)
 
-                // CRIT-2: audit every mutation.
                 _ = try? await daemon.audit.append(.init(
                     ts: Date(),
                     tokenJti: "wire-rotate-\(rotationId.prefix(8))",

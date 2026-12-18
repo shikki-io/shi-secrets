@@ -1,3 +1,4 @@
+import CoreKit
 import Crypto
 import Foundation
 @testable import ShiSecretsBrokerd
@@ -54,7 +55,7 @@ struct VaultAuthWireDispatchTests {
         let scopeValidator = try ScopeValidator(allowlist: ["test-key"])
         let bridge = MCPBridge(bearerAllowlist: ["bearer-auth"])
         let socket = UnixSocketServer(config: UnixSocketConfig(
-            socketPath: "/tmp/sh-vauth-\(UUID().uuidString.prefix(8)).s",
+            socketPath: URL(filePath: PathVocabulary.filesystemRoot).appending(components: "tmp", "sh-vauth-\(UUID().uuidString.prefix(8)).s").path,
             expectedMode: 0o600,
             expectedUid: UInt32(geteuid())
         ))

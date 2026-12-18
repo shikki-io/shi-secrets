@@ -1,3 +1,4 @@
+import CoreKit
 import Foundation
 @testable import ShiSecretsClient
 import ShiSecretsKit
@@ -52,7 +53,7 @@ struct VaultAuthClientTests {
     }
 
     private func listError(_ wireError: WireError) async throws -> BrokerClientError {
-        let path = "/tmp/sh-vac-\(UUID().uuidString.prefix(8)).s"
+        let path = URL(filePath: PathVocabulary.filesystemRoot).appending(components: "tmp", "sh-vac-\(UUID().uuidString.prefix(8)).s").path
         let server = try serveOnce(path: path, response: WireResponse(id: nil, error: wireError))
         let client = ProductionBrokerClient(socket: SocketConnection(socketPath: path))
         do {

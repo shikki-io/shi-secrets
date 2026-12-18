@@ -278,7 +278,7 @@ struct VaultUnlockReseededSessionTests {
 
     @Test("T-URG-04: a refused renewal surfaces tokenExchangeFailed, not notAuthenticated")
     func test_urg04_refusedRenewal_isNamed() async throws {
-        VaultUnlockMockProtocol.tokenBody = nil   // mock answers HTTP 400
+        VaultUnlockMockProtocol.tokenBody = nil
         defer { VaultUnlockMockProtocol.tokenBody = nil }
 
         let vc = try makeMockClient()

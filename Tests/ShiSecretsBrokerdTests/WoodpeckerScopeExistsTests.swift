@@ -1,4 +1,5 @@
 import Foundation
+import CoreKitTestSupport
 import Testing
 
 // WoodpeckerScopeExistsTests — every `--scope X` in .woodpecker/*.yml must name
@@ -23,32 +24,26 @@ import Testing
 @Suite("WoodpeckerScopeExists")
 struct WoodpeckerScopeExistsTests {
 
-    /// Walk up from this file to the directory that holds the .woodpecker/ pipelines.
+    /// The package root, which holds the .woodpecker/ pipelines.
     private static func repoRoot() -> URL? {
-        var dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-        for _ in 0..<8 {
-            if FileManager.default.fileExists(atPath: dir.appendingPathComponent(".woodpecker").path) {
-                return dir
-            }
-            dir = dir.deletingLastPathComponent()
-        }
-        return nil
+        let root = TestPackagePaths.packageRoot()
+        return FileManager.default.fileExists(atPath: root.appending(path: ".woodpecker").path) ? root : nil
     }
 
     /// Every pipeline file, by name, with its text.
     private static func pipelines(root: URL) throws -> [(name: String, text: String)] {
-        let dir = root.appendingPathComponent(".woodpecker")
+        let dir = root.appending(path: ".woodpecker")
         let files = try FileManager.default.contentsOfDirectory(atPath: dir.path)
             .filter { $0.hasSuffix(".yml") }
             .sorted()
-        return try files.map { (name: $0, text: try String(contentsOf: dir.appendingPathComponent($0), encoding: .utf8)) }
+        return try files.map { (name: $0, text: try String(contentsOf: dir.appending(path: $0), encoding: .utf8)) }
     }
 
     /// Every scope `name = "..."` the kagami registry declares.
     private static func registeredScopes(root: URL) -> Set<String> {
         var names: Set<String> = []
         for file in [".kagami/scopes.override.toml", ".kagami/scopes.toml"] {
-            let url = root.appendingPathComponent(file)
+            let url = root.appending(path: file)
             guard let text = try? String(contentsOf: url, encoding: .utf8) else { continue }
             for line in text.components(separatedBy: "\n") {
                 let trimmed = line.trimmingCharacters(in: .whitespaces)
@@ -66,9 +61,6 @@ struct WoodpeckerScopeExistsTests {
         let lines = try Self.pipelines(root: root).flatMap { $0.text.components(separatedBy: "\n") }
         for rawLine in lines {
             let line = rawLine.trimmingCharacters(in: .whitespaces)
-            // A commented line documents the OLD broken name on purpose; it is
-            // not an invocation, and counting it would make this test pass on
-            // exactly the file it is meant to reject.
             guard !line.hasPrefix("#") else { continue }
             var rest = Substring(line)
             while let r = rest.range(of: "--scope ") {
@@ -84,9 +76,7 @@ struct WoodpeckerScopeExistsTests {
 
     @Test("CI.1: the pipeline file is present and names at least one scope")
     func test_pipelineInvokesAScope() throws {
-        // Not a soft skip. This file is part of this repository, so "absent"
-        // is a failure, never a reason to return green.
-        let root = try #require(Self.repoRoot(), ".woodpecker/ not found walking up from \(#filePath)")
+        let root = try #require(Self.repoRoot(), ".woodpecker/ not found under the package root")
         let invoked = try Self.invokedScopes(root: root)
         #expect(!invoked.isEmpty, "the pipeline must actually invoke a kagami scope")
     }
@@ -98,9 +88,6 @@ struct WoodpeckerScopeExistsTests {
         #expect(registered.count > 1, "registry parse returned \(registered.count) scopes — the parse is broken, not the repo")
 
         for scope in try Self.invokedScopes(root: root) {
-            // ONE interpolated literal, never a `+` concatenation: Comment is
-            // ExpressibleByStringInterpolation, so a literal converts and a
-            // String produced by `+` does not.
             let known = registered.sorted().joined(separator: ", ")
             #expect(registered.contains(scope),
                     "CI runs `--scope \(scope)` but no kagami scope is named that — kagami cannot resolve it and the step fails with an empty log. Registered: \(known)")
@@ -114,8 +101,6 @@ struct WoodpeckerScopeExistsTests {
             let executable = pipeline.text.components(separatedBy: "\n")
                 .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("#") }
 
-            // A second `when:` is what let a feature-branch push skip the only
-            // step and still report green. One filter, one owner, per file.
             let whenCount = executable.filter { $0.trimmingCharacters(in: .whitespaces).hasPrefix("when:") }.count
             #expect(whenCount <= 1,
                     "\(pipeline.name) has \(whenCount) `when:` blocks — a step-level filter narrower than the pipeline filter produces a green pipeline that executed no step")
