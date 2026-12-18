@@ -1,4 +1,3 @@
-// kagami-scope: ShiSecretsBrokerdTests
 import Foundation
 import ShiSecretsKit
 

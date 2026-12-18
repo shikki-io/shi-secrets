@@ -208,9 +208,6 @@ public struct BrokerdSettings: Sendable, Equatable {
                 rbacMode = mode
             } else if currentSection == "peer" && key == "require_team_id" {
                 let stripped = stripQuotes(rawValue)
-                // An empty value is the same statement as an absent key, and
-                // `PeerCodePolicy.resolve` already treats "" as off — kept nil
-                // here so the two spellings cannot diverge later.
                 requirePeerTeamID = stripped.isEmpty ? nil : stripped
             } else if currentSection == "vault" && key == "lock_on_screen_lock" {
                 guard let flag = Bool(rawValue) else {

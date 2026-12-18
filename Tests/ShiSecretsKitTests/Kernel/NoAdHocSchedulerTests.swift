@@ -49,9 +49,6 @@ struct NoAdHocSchedulerTests {
         // intent is "no ad-hoc rotation/cron primitives"; a bounded
         // one-shot poll for a foreign-system file does not violate it.
         //
-        // BackgroundAutoUnlock uses Task.sleep for two ONE-SHOT notices at startup
-        // (still waiting for Touch ID after N seconds); it schedules nothing and
-        // repeats nothing.
         let allowlisted: Set<String> = [
             "SessionCache.swift", "LoginCommand.swift", "KernelScheduler.swift", "Main.swift",
             "BackgroundAutoUnlock.swift",

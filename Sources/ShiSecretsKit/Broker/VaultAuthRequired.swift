@@ -66,14 +66,30 @@ public struct VaultAuthRequired: Swift.Error, Sendable, Equatable, CustomStringC
         }
     }
 
+    /// The `--json` body: the reason and remedy of the wire `data`, plus the message.
+    private struct JSONBody: Encodable {
+        let error: String
+        let reason: String
+        let remedy: String
+        let message: String
+    }
+
+    /// The body could not be encoded; the caller reports it instead of printing an empty object.
+    public struct RenderError: Swift.Error, Sendable, Equatable, CustomStringConvertible {
+        public let reason: String
+        public var description: String { "vault-auth JSON body not encodable: \(reason)" }
+    }
+
     /// `--json` body: same reason and remedy as the wire `data`.
     public var jsonString: String {
-        let obj: [String: String] = [
-            "error": kind.rawValue, "reason": kind.rawValue,
-            "remedy": remedy, "message": message,
-        ]
-        let data = (try? JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys, .withoutEscapingSlashes])) ?? Data()
-        return String(decoding: data, as: UTF8.self)
+        get throws(RenderError) {
+            let body = JSONBody(error: kind.rawValue, reason: kind.rawValue, remedy: remedy, message: message)
+            do {
+                return String(decoding: try JSONEncoder.secretsLine.encode(body), as: UTF8.self)
+            } catch {
+                throw RenderError(reason: String(describing: error))
+            }
+        }
     }
 
     // MARK: Wire

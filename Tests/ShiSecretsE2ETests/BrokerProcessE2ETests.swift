@@ -55,8 +55,6 @@ struct ShiSecretsBrokerProcessE2E {
             try await client.set(name: "premature", value: "x")
             Issue.record("secret.set before unlock must throw")
         } catch BrokerClientError.vaultAuthRequired(let auth) {
-            // A locked / logged-out vault is a named state with a remedy,
-            // never an internal -32603.
             #expect(auth.remedy.hasPrefix("hanko"), "remedy must be a hanko command, got: \(auth.remedy)")
         } catch BrokerClientError.brokerError(_, let msg) {
             #expect(

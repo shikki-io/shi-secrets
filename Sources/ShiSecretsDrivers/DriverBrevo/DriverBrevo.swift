@@ -84,8 +84,6 @@ public struct DriverBrevo: SecretRotationDriver {
             guard response.status == 200 || response.status == 201 else {
                 return .failed(reason: "brevo http \(response.status)")
             }
-            // Typed decode — fail if the vendor rotated the key but the response
-            // doesn't carry the new value (vault would keep the stale key).
             let decoded: BrevoCreateKeyResponse
             do {
                 decoded = try JSONDecoder().decode(BrevoCreateKeyResponse.self, from: response.body)
@@ -96,8 +94,6 @@ public struct DriverBrevo: SecretRotationDriver {
                             "dashboard and update the vault manually. Decode error: \(error)"
                 )
             }
-            // Write the new key to the vault. If this fails the vendor has already rotated;
-            // surface the fact so the operator can recover.
             guard let bw = bwClient else {
                 return .failed(
                     reason: "brevo rotated at vendor but bwClient is nil — vault not updated. " +

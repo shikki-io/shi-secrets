@@ -24,8 +24,6 @@ struct DriverGitHubTests {
         #expect(outcome == .rotated)
         let writes = await bw.writes()
         #expect(writes.first?.fields["token"] == "ghp_newtoken42")
-        // invalidate(previous:) is called by BrokerWireDispatch after applyRotation.
-        // Exercise it directly to verify the DELETE is issued with the admin auth header.
         await http.queue(
             match: .init(method: "DELETE", urlContains: "/user/tokens/"),
             response: DriverHTTPResponse(status: 204)

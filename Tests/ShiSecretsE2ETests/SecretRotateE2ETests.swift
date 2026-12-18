@@ -42,25 +42,19 @@ struct SecretRotateE2ETests {
         defer { Task { await E2ESupport.tearDown(stack) } }
         try await stack.daemon.start()
 
-        // Register a stub driver for vendor "ovh".
         await stack.daemon.drivers.register(E2EStubRotationDriver(vendor: "ovh"))
 
-        // Unlock the vault and seed the entry so the dispatcher can resolve it
-        // via bwClient.get() (the production lookup path).
         try await stack.bwClient.unlock(masterPassword: "e2e-unlock", email: "e2e@test")
         await stack.bwClient.seedFakeEntry(
             name: "OVH_APP_KEY",
             fields: ["scope": "ovh/OVH_APP_KEY", "value": "test-ovh-credential"]
         )
 
-        // Drive the full stack in-process (same pattern as SecretsLifecycleTests).
         let dispatcher = BrokerWireDispatcher(
             daemon: stack.daemon,
             bridge: await stack.daemon.bridge
         )
 
-        // Build the wire request the same way ProductionBrokerClient.rotate does:
-        //   params = { "name": "<secretName>" }, method = "secret.rotate"
         let request = WireRequest(
             method: "secret.rotate",
             params: .object(["name": .string("OVH_APP_KEY")]),
@@ -69,11 +63,9 @@ struct SecretRotateE2ETests {
 
         let response = await dispatcher.dispatch(request, peerUid: UInt32(geteuid()))
 
-        // Must not return an error.
         #expect(response.error == nil,
                 "TCP-E2E-ROT-01: expected success, got error: \(String(describing: response.error))")
 
-        // Result must be a JSON object with the RotationResult fields.
         guard case let .object(obj) = response.result else {
             Issue.record("TCP-E2E-ROT-01: result is not a JSON object — got \(String(describing: response.result))")
             return

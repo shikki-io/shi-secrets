@@ -96,7 +96,6 @@ public struct DriverGitHub: SecretRotationDriver {
             guard response.status == 200 || response.status == 201 else {
                 return .failed(reason: "github http \(response.status)")
             }
-            // Typed decode — fail if the vendor rotated but the response is missing the token.
             let decoded: GitHubCreateTokenResponse
             do {
                 decoded = try JSONDecoder().decode(GitHubCreateTokenResponse.self, from: response.body)

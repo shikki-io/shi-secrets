@@ -69,7 +69,6 @@ struct SecretRotateProductionCompositionTests {
         defer { Task { await E2ESupport.tearDown(stack) } }
         try await stack.daemon.start()
 
-        // Wire a fake HTTP transport so no real Brevo network call is made.
         let fakeTransport = E2ECapturingTransport()
         await fakeTransport.queue(
             method: "POST",
@@ -80,22 +79,16 @@ struct SecretRotateProductionCompositionTests {
             )
         )
 
-        // Register all production-composition drivers (real vendor logic, fake HTTP).
         let productionDrivers = allV1Drivers(transport: fakeTransport, bwClient: stack.bwClient)
         for driver in productionDrivers {
             await stack.daemon.drivers.register(driver)
         }
 
-        // Unlock the vault and seed the secret entry. The dispatcher reads from
-        // bwClient, NOT the engine — no engine.seed() call needed.
         try await stack.bwClient.unlock(masterPassword: "e2e-unlock", email: "e2e@test")
         await stack.bwClient.seedFakeEntry(
             name: "BREVO_API_KEY",
             fields: ["scope": "brevo/BREVO_API_KEY", "value": "test-brevo-credential"]
         )
-        // The Brevo driver also reads its admin key from vault.
-        // "BREVO_API_KEY" already seeded above — the same entry serves both purposes
-        // since DriverBrevo reads get("BREVO_API_KEY")["value"] for the Authorization header.
 
         let dispatcher = BrokerWireDispatcher(
             daemon: stack.daemon,
@@ -110,7 +103,6 @@ struct SecretRotateProductionCompositionTests {
 
         let response = await dispatcher.dispatch(request, peerUid: UInt32(geteuid()))
 
-        // The dispatcher must return a RotationResult JSON object.
         #expect(
             response.error == nil,
             "TCP-E2E-COMP-01: expected success, got error: \(String(describing: response.error))"
@@ -128,7 +120,6 @@ struct SecretRotateProductionCompositionTests {
         #expect(secretName == "BREVO_API_KEY",
                 "TCP-E2E-COMP-01: secretName must match the requested name")
 
-        // The fake transport must have been called — proving the real driver was used.
         let httpRequests = await fakeTransport.requests()
         #expect(
             httpRequests.contains(where: { $0.url.contains("/v3/senders/api-keys") }),

@@ -455,11 +455,6 @@ public actor UnixSocketServer {
                 close(clientFd)
                 continue
             }
-            // BR-H-04: and WHO the caller is, not only which uid it runs as.
-            // The uid check above plus the 0600 socket already exclude another
-            // user; this excludes any same-user process that is not signed by
-            // our team. `.off` (the default) returns true without doing any
-            // work, so an unarmed deployment pays nothing.
             if !PeerCodeAuthorizer(policy: config.peerCodePolicy).admits(fd: clientFd) {
                 close(clientFd)
                 continue

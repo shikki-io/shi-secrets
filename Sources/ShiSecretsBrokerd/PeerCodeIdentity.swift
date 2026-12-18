@@ -1,8 +1,5 @@
 // PeerCodeIdentity — who the caller IS, not just which uid it runs as.
 //
-// W3 of spec c4e9a1f7 (enterprise safety hardening), BR-H-04:
-// "secrets-brokerd ... with its peer check bound to the caller's team id".
-//
 // WHY THE EXISTING CHECK IS NOT ENOUGH. `PeerCred.peerCredentials(fd:)`
 // answers "which uid opened this socket", and the socket is mode 0600 owned
 // by that uid, so a *different user* already cannot reach the broker. What it
@@ -43,6 +40,7 @@
 // logging for one launch, which is a launch particular, not a setting.
 
 import Foundation
+import ShiSecretsKit
 
 #if canImport(Darwin)
 import Darwin
@@ -50,13 +48,6 @@ import Darwin
 import Glibc
 #endif
 
-// Security's guest API (`SecCodeCopyGuestWithAttributes`,
-// `kSecGuestAttributeAudit`) is declared under `#if TARGET_OS_OSX` in
-// SecCode.h — it does not exist on iOS even though Darwin does. So the
-// platform gate below is `os(macOS)`, not `canImport(Darwin)`: the broker
-// daemon is a macOS launchd service, and a half-available check compiled on
-// a platform that cannot answer is how an absent capability starts reading
-// as a passing one.
 #if os(macOS)
 import Security
 #endif
@@ -102,7 +93,7 @@ public enum PeerCodePolicy: Sendable, Equatable {
         environment: [String: String] = ProcessInfo.processInfo.environment
     ) -> PeerCodePolicy {
         guard let teamID = requireTeamID, !teamID.isEmpty else { return .off }
-        if environment["SHI_SECRETS_PEER_CHECK"]?.lowercased() == "observe" {
+        if environment[SecretsEnvKey.peerCheck.rawValue]?.lowercased() == "observe" {
             return .observe(teamID: teamID)
         }
         return .enforce(teamID: teamID)
@@ -171,8 +162,6 @@ public struct PeerCodeRequirement: Sendable, Equatable {
 /// there rather than a half-answer.
 public func peerAuditToken(fd: Int32) throws -> [UInt32] {
     #if os(macOS)
-    // audit_token_t is 8 x unsigned int (mach/message.h). Read it as a
-    // UInt32 buffer so no Mach type crosses this boundary.
     let count = 8
     var token = [UInt32](repeating: 0, count: count)
     var len = socklen_t(MemoryLayout<UInt32>.size * count)
@@ -183,9 +172,6 @@ public func peerAuditToken(fd: Int32) throws -> [UInt32] {
         throw PeerCodeIdentityError.auditTokenUnavailable(errno: errno)
     }
     guard len == socklen_t(MemoryLayout<UInt32>.size * count) else {
-        // A short read is not a token. Refusing is the only honest answer:
-        // a truncated token passed to Security would identify some other
-        // process, or none.
         throw PeerCodeIdentityError.auditTokenUnavailable(errno: EINVAL)
     }
     return token

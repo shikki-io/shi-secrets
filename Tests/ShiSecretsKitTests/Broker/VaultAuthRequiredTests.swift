@@ -71,7 +71,7 @@ struct VaultAuthRequiredTests {
 
     @Test("--json carries reason and remedy, and nothing secret")
     func jsonBody() throws {
-        let data = Data(VaultAuthRequired.locked.jsonString.utf8)
+        let data = Data(try VaultAuthRequired.locked.jsonString.utf8)
         let obj = try #require(try JSONSerialization.jsonObject(with: data) as? [String: String])
         #expect(obj["reason"] == "vault_locked")
         #expect(obj["remedy"] == "hanko unlock")

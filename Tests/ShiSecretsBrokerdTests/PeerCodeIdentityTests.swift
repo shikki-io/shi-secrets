@@ -1,4 +1,6 @@
+import CoreKit
 import Foundation
+import CoreKitTestSupport
 @testable import ShiSecretsBrokerd
 import Testing
 
@@ -49,9 +51,6 @@ struct PeerCodePolicyResolutionTests {
     func test_absentTeamID_isOff_andEnvCannotArmIt() {
         #expect(PeerCodePolicy.resolve(requireTeamID: nil, environment: [:]) == .off)
         #expect(PeerCodePolicy.resolve(requireTeamID: "", environment: [:]) == .off)
-        // The whole point: a launch environment must not be able to turn on a
-        // security check the operator never wrote down, because then the
-        // posture lives in whoever wrote the launchd plist.
         #expect(PeerCodePolicy.resolve(
             requireTeamID: nil,
             environment: ["SHI_SECRETS_PEER_CHECK": "enforce"]) == .off)
@@ -70,11 +69,9 @@ struct PeerCodePolicyResolutionTests {
         #expect(PeerCodePolicy.resolve(
             requireTeamID: "SH7MZH647S",
             environment: ["SHI_SECRETS_PEER_CHECK": "observe"]) == .observe(teamID: "SH7MZH647S"))
-        // Case-insensitive, because an operator typing OBSERVE means observe.
         #expect(PeerCodePolicy.resolve(
             requireTeamID: "SH7MZH647S",
             environment: ["SHI_SECRETS_PEER_CHECK": "OBSERVE"]) == .observe(teamID: "SH7MZH647S"))
-        // Anything else is NOT a downgrade. A typo must not silently disarm.
         for value in ["off", "0", "disabled", "yes", "observ", ""] {
             #expect(PeerCodePolicy.resolve(
                 requireTeamID: "SH7MZH647S",
@@ -99,12 +96,7 @@ struct PeerCodeRequirementTests {
     func test_requirementText_isTheDocumentedTeamForm() {
         let req = PeerCodeRequirement(teamID: "SH7MZH647S")
         #expect(req.text == "anchor apple generic and certificate leaf[subject.OU] = \"SH7MZH647S\"")
-        // `anchor apple generic` is what makes it "a certificate Apple issued":
-        // without it, any self-signed cert carrying that OU would satisfy the
-        // leaf clause.
         #expect(req.text.hasPrefix("anchor apple generic and "))
-        // The team id must be QUOTED. Unquoted, a team id that happens to be
-        // a requirement keyword would change the expression's meaning.
         #expect(req.text.contains("\"SH7MZH647S\""))
     }
 
@@ -132,9 +124,6 @@ struct PeerCodeAuthorizerTests {
     @Test("T-07.7: policy off admits without touching the socket at all")
     func test_policyOff_admits() {
         var lines: [String] = []
-        // fd -1 is deliberately invalid: `.off` must not read the socket, so
-        // an unreadable fd still admits. If this ever fails, the fast path
-        // has started doing work an unarmed deployment did not ask for.
         let admitted = PeerCodeAuthorizer(policy: .off).admits(fd: -1) { lines.append($0) }
         #expect(admitted)
         #expect(lines.isEmpty)
@@ -150,8 +139,6 @@ struct PeerCodeAuthorizerTests {
         defer { close(server); close(client) }
 
         var lines: [String] = []
-        // No Apple team id is ten Zs, so the test runner cannot satisfy this
-        // whatever it is signed with.
         let authorizer = PeerCodeAuthorizer(policy: .enforce(teamID: "ZZZZZZZZZZ"))
         let admitted = authorizer.admits(fd: server) { lines.append($0) }
 
@@ -159,9 +146,6 @@ struct PeerCodeAuthorizerTests {
         #expect(lines.count == 1)
         let line = lines.first ?? ""
         #expect(line.contains("REFUSED"))
-        // The refusal carries the requirement it evaluated, so an operator
-        // reading launchd's log knows what to fix rather than that "something
-        // was refused".
         #expect(line.contains("anchor apple generic"))
         #expect(line.contains("ZZZZZZZZZZ"))
     }
@@ -184,9 +168,6 @@ struct PeerCodeAuthorizerTests {
         let line = lines.first ?? ""
         #expect(line.contains("observe-only"))
         #expect(line.contains("ADMITTED"))
-        // Paired with T-07.8 this is the real assertion: ONE peer, ONE
-        // verdict, two different consequences. If both tests passed because
-        // the check silently did nothing, T-07.8 would have admitted.
     }
 
     @Test("T-07.10: an invalid fd under an armed policy is refused, not admitted",
@@ -195,7 +176,6 @@ struct PeerCodeAuthorizerTests {
         var lines: [String] = []
         let admitted = PeerCodeAuthorizer(policy: .enforce(teamID: "SH7MZH647S"))
             .admits(fd: -1) { lines.append($0) }
-        // "I could not identify the caller" must mean refused, never admitted.
         #expect(admitted == false)
         #expect(lines.first?.contains("REFUSED") == true)
     }
@@ -210,8 +190,6 @@ struct PeerCodeAuthorizerTests {
         defer { close(server); close(client) }
         let token = try peerAuditToken(fd: server)
         #expect(token.count == 8, "audit_token_t is 8 x UInt32 (mach/message.h)")
-        // An all-zero token would mean getsockopt wrote nothing and returned
-        // 0 — the shape that reads as a successful read of nobody.
         #expect(token.contains { $0 != 0 }, "an all-zero audit token is not a token")
     }
 
@@ -259,9 +237,6 @@ struct BrokerdSettingsPeerTests {
 
     @Test("T-07.15: require_team_id outside the [peer] section is NOT read")
     func test_teamID_atTopLevel_isIgnored() throws {
-        // Section-scoped on purpose: a top-level key that silently armed the
-        // check would mean two spellings of one setting, and the one nobody
-        // documented would be the one in people's files.
         let settings = try BrokerdSettings.parse(toml: """
             require_team_id = "SH7MZH647S"
 
@@ -273,19 +248,15 @@ struct BrokerdSettingsPeerTests {
 
     @Test("T-07.16: the generated default config ships the [peer] block commented out")
     func test_writtenDefaultConfig_documentsThePeerBlockWithoutArmingIt() throws {
-        let dir = URL(fileURLWithPath: NSTemporaryDirectory())
-            .appendingPathComponent("brokerd-peer-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let dir = try TestScratch.forPackage().makeScratchDir(scope: "brokerd-peer")
         defer { try? FileManager.default.removeItem(at: dir) }
-        let path = dir.appendingPathComponent("secrets-brokerd.toml")
+        let path = dir.appending(path: "secrets-brokerd.toml")
 
         try BrokerdSettings.writeDefaultIfMissing(at: path)
         let text = try String(contentsOf: path, encoding: .utf8)
 
         #expect(text.contains("[peer]"))
         #expect(text.contains("# require_team_id = \"SH7MZH647S\""))
-        // And the written file must parse to OFF — a freshly installed daemon
-        // does not refuse the operator's own build.
         let parsed = try BrokerdSettings.parse(toml: text)
         #expect(parsed.requirePeerTeamID == nil)
     }
@@ -294,17 +265,19 @@ struct BrokerdSettingsPeerTests {
 @Suite("UnixSocketConfig — carries the policy")
 struct UnixSocketConfigPeerPolicyTests {
 
+    private static let unusedSocketPath = URL(filePath: PathVocabulary.filesystemRoot).appending(components: "tmp", "x.sock").path
+
     @Test("T-07.17: the policy defaults to off, so an existing deployment is unchanged")
     func test_configDefault_isOff() {
-        let config = UnixSocketConfig(socketPath: "/tmp/x.sock", expectedUid: 501)
+        let config = UnixSocketConfig(socketPath: Self.unusedSocketPath, expectedUid: 501)
         #expect(config.peerCodePolicy == .off)
     }
 
     @Test("T-07.18: the policy is carried, and two configs differing only by policy are not equal")
     func test_configCarriesPolicy_andEqualityNotices() {
-        let off = UnixSocketConfig(socketPath: "/tmp/x.sock", expectedUid: 501)
+        let off = UnixSocketConfig(socketPath: Self.unusedSocketPath, expectedUid: 501)
         let armed = UnixSocketConfig(
-            socketPath: "/tmp/x.sock", expectedUid: 501,
+            socketPath: Self.unusedSocketPath, expectedUid: 501,
             peerCodePolicy: .enforce(teamID: "SH7MZH647S"))
         #expect(armed.peerCodePolicy == .enforce(teamID: "SH7MZH647S"))
         #expect(off != armed)

@@ -1,3 +1,4 @@
+import CoreKit
 import CoreKitTestSupport
 import Foundation
 import ShikkiPluginAPI
@@ -15,7 +16,7 @@ struct HankoMCPStdioRatchetTests {
         }
         var sources: [StdioServerRatchet.SourceFile] = []
         for case let file as URL in walk where file.pathExtension == "swift" {
-            let name = file.pathComponents.dropFirst(root.pathComponents.count).joined(separator: "/")
+            let name = file.pathComponents.dropFirst(root.pathComponents.count).joined(separator: PathVocabulary.wireSeparator)
             sources.append(.init(name: name, text: try String(contentsOf: file, encoding: .utf8)))
         }
         #expect(!sources.isEmpty, "\(module) has no Swift sources, so a clean report would prove nothing")
