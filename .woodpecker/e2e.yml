@@ -21,4 +21,13 @@ steps:
       # The local backend gives each run a throwaway HOME under /var/folders, and
       # kagami refuses to keep its history inside that sweep zone.
       - export HOME="$$(dscl . -read /Users/$$(id -un) NFSHomeDirectory | awk '{print $$2}')"
+      # Build BEFORE the timed scope. `kagami test` compiles the test target if it has to,
+      # and the scope declares timeout_seconds = 290 -- so on a cold or contended agent the
+      # compile is spent inside the window meant for the tests. Measured 2026-12-19: the two
+      # runs that failed (pipeline 164 on main d7f74d8, 167 on PR 97 01c8c616) took 18m40s
+      # and 17m41s; the two that passed took 1m44s and 5m05s. The same scope ran six times
+      # locally in clean worktrees at BOTH commits and passed 7/7 every time, so the step was
+      # timing the build, not finding a defect. Raising the timeout would have moved a floor
+      # to make a test pass; this takes the compile out of the measurement instead.
+      - swift build --build-tests
       - kagami test --strict --scope ShiSecretsBrokerProcessE2E
