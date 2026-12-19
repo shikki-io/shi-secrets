@@ -51,4 +51,4 @@ steps:
       #
       # Both commands run inside ONE of the Mac's two build slots, the ones the lanes use. The wait is
       # printed with the holders' names; after 40 minutes the job refuses with exit 75.
-      - shi slot run --owner "ci shi-secrets $$CI_COMMIT_BRANCH" --wait 2400 -- /bin/bash -c "swift build --build-tests && kagami test --strict --scope ShiSecretsBrokerProcessE2E --build-timeout 2400"
+      - shi slot run --owner "ci shi-secrets $$CI_COMMIT_REF" --wait 2400 -- /bin/bash -c "swift build --build-tests && kagami test --strict --scope ShiSecretsBrokerProcessE2E --build-timeout 2400"
