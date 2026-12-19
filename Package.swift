@@ -11,6 +11,7 @@ let package = Package(
         .library(name: "ShiSecretsClient", targets: ["ShiSecretsClient"]),
         .library(name: "ShiSecretsCLI", targets: ["ShiSecretsCLI"]),
         .library(name: "ShiSecrets", targets: ["ShiSecrets"]),
+        .executable(name: "shi-secrets", targets: ["ShiSecretsExec"]),
         .executable(name: "shi-secrets-brokerd", targets: ["ShiSecretsBrokerd"]),
         .executable(name: "shi-admin-key-ceremony", targets: ["AdminKeyCeremony"]),
         .executable(name: "hanko", targets: ["HankoCLI"]),
@@ -129,6 +130,10 @@ let package = Package(
                 .product(name: "Crypto", package: "swift-crypto"),
             ],
             exclude: ["AdminKeyCeremony.entitlements"]
+        ),
+        .executableTarget(
+            name: "ShiSecretsExec",
+            dependencies: ["ShiSecrets"]
         ),
         // MARK: - Tests
         .testTarget(
