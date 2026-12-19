@@ -21,6 +21,13 @@ steps:
       # The local backend gives each run a throwaway HOME under /var/folders, and
       # kagami refuses to keep its history inside that sweep zone.
       - export HOME="$$(dscl . -read /Users/$$(id -un) NFSHomeDirectory | awk '{print $$2}')"
+      # A pull request whose exact commit is already green in this Mac's kagami history is not run twice.
+      # Pushes to main and develop, and manual runs, always run.
+      - |
+        if [ "$$CI_PIPELINE_EVENT" = pull_request ] && shi quality-gate is-green --scope ShiSecretsBrokerProcessE2E; then
+          echo "already green at $$CI_COMMIT_SHA on this Mac: not run again"
+          exit 0
+        fi
       # Build BEFORE the timed scope. `kagami test` compiles the test target if it has to,
       # and the scope declares timeout_seconds = 290 -- so on a cold or contended agent the
       # compile is spent inside the window meant for the tests. Measured 2026-12-19: the two
@@ -29,7 +36,6 @@ steps:
       # locally in clean worktrees at BOTH commits and passed 7/7 every time, so the step was
       # timing the build, not finding a defect. Raising the timeout would have moved a floor
       # to make a test pass; this takes the compile out of the measurement instead.
-      - swift build --build-tests
       # --build-timeout is the budget for kagami's whole build+test process and defaults to
       # 900s. Its own help reads "Set lower in CI with warm caches" -- so the default is sized
       # for a WARM cache, and this agent's workspace is thrown away between runs. Measured
@@ -42,4 +48,7 @@ steps:
       # timeout_seconds = 290, which still bounds the tests and still asserts the broker comes
       # up promptly. Sizing a build budget is not moving a test floor: no assertion is weakened
       # by it, and the scope is 7/7 green locally at this head (917AFA86).
-      - kagami test --strict --scope ShiSecretsBrokerProcessE2E --build-timeout 2400
+      #
+      # Both commands run inside ONE of the Mac's two build slots, the ones the lanes use. The wait is
+      # printed with the holders' names; after 40 minutes the job refuses with exit 75.
+      - shi slot run --owner "ci shi-secrets $$CI_COMMIT_BRANCH" --wait 2400 -- /bin/bash -c "swift build --build-tests && kagami test --strict --scope ShiSecretsBrokerProcessE2E --build-timeout 2400"
