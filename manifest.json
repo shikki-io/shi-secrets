@@ -1,0 +1,136 @@
+{
+  "id": "shikki-io/shi-secrets",
+  "displayName": "shi-secrets — the fleet's secret broker",
+  "version": "0.14.0",
+  "source": {
+    "type": "marketplace",
+    "url": "https://github.com/shikki-io/shi-secrets",
+    "verified": false
+  },
+  "commands": [
+    {
+      "name": "secrets",
+      "description": "shi-secrets: the broker-backed secret store for the fleet.",
+      "executable": "shi-secrets"
+    },
+    {
+      "name": "secrets audit",
+      "description": "Read the broker's audit trail of secret access.",
+      "executable": "shi-secrets"
+    },
+    {
+      "name": "secrets blast-radius",
+      "description": "Show what a secret's compromise would reach, before it does.",
+      "executable": "shi-secrets"
+    },
+    {
+      "name": "secrets brokerd",
+      "description": "Inspect and control the secrets broker daemon.",
+      "executable": "shi-secrets"
+    },
+    {
+      "name": "secrets cutover",
+      "description": "Move a secret's consumers to a newly issued value.",
+      "executable": "shi-secrets"
+    },
+    {
+      "name": "secrets delete",
+      "description": "Remove a secret from the vault.",
+      "executable": "shi-secrets"
+    },
+    {
+      "name": "secrets get",
+      "description": "Read one secret's value from the broker.",
+      "executable": "shi-secrets"
+    },
+    {
+      "name": "secrets install",
+      "description": "Install the broker's launchd agent so the vault comes up at login.",
+      "executable": "shi-secrets"
+    },
+    {
+      "name": "secrets issue",
+      "description": "Mint a short-lived credential from a vendor driver.",
+      "executable": "shi-secrets"
+    },
+    {
+      "name": "secrets list",
+      "description": "List the secrets the caller is entitled to see.",
+      "executable": "shi-secrets"
+    },
+    {
+      "name": "secrets login",
+      "description": "Unlock the vault for this machine and cache the session.",
+      "executable": "shi-secrets"
+    },
+    {
+      "name": "secrets logout",
+      "description": "Drop the cached session and relock the vault.",
+      "executable": "shi-secrets"
+    },
+    {
+      "name": "secrets revoke",
+      "description": "Revoke an issued token before it expires.",
+      "executable": "shi-secrets"
+    },
+    {
+      "name": "secrets rotate",
+      "description": "Rotate a secret at its vendor and store the new value.",
+      "executable": "shi-secrets"
+    },
+    {
+      "name": "secrets secrets-to-env",
+      "description": "Render entitled secrets as environment assignments.",
+      "executable": "shi-secrets"
+    },
+    {
+      "name": "secrets set",
+      "description": "Write a secret into the vault.",
+      "executable": "shi-secrets"
+    },
+    {
+      "name": "secrets setup",
+      "description": "Bring a new machine's vault up, start to finish.",
+      "executable": "shi-secrets"
+    },
+    {
+      "name": "secrets status",
+      "description": "Report broker, vault, cache and rotation health.",
+      "executable": "shi-secrets"
+    },
+    {
+      "name": "secrets to-env",
+      "description": "Alias of secrets-to-env, kept for callers that use it.",
+      "executable": "shi-secrets"
+    },
+    {
+      "name": "secrets unlock",
+      "description": "Unlock the vault with the master password.",
+      "executable": "shi-secrets"
+    },
+    {
+      "name": "secrets vault",
+      "description": "Operate on the vault itself rather than one secret.",
+      "executable": "shi-secrets"
+    }
+  ],
+  "capabilities": [],
+  "dependencies": {
+    "systemTools": [],
+    "pythonPackages": [],
+    "minimumDiskGB": 0,
+    "minimumRAMGB": 0
+  },
+  "minimumShikkiVersion": "0.2.0",
+  "entryPoint": "shi-secrets",
+  "author": "shikki-io",
+  "license": "AGPL-3.0",
+  "description": "The broker-backed secret store: one vault, short-lived credentials, and a daemon that keeps them off disk.",
+  "checksum": "sha256:ff003f9d66a5370f77c19cc3555f6638b8d525a16743ce9b049b5da3da3c232b",
+  "updatedAt": "2026-12-19T00:00:00Z",
+  "repositoryURL": "https://github.com/shikki-io/shi-secrets",
+  "profile_hint": [
+    "desktop-default",
+    "server-default"
+  ]
+}

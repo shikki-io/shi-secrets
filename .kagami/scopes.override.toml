@@ -179,6 +179,20 @@ timeout_seconds = 300
 description = "The ShikkiSBT signing bytes are frozen against the pre-CoreKit-0.24.0 encoder. Run: kagami test --scope TokenSigningBytesFrozen"
 
 [[scopes]]
+name = "SecretsPluginManifest"
+language = "swift"
+test_target_name = "ShiSecretsTests"
+package_path = "."
+source_paths = ["Tests/ShiSecretsTests/"]
+test_file_patterns = ["**/Tests/ShiSecretsTests/SecretsPluginManifestTests.swift"]
+type_patterns = ["SecretsPluginManifestTests"]
+# W7 T-29 + T-32. Registered with the suite, not after it: a suite no scope selects is
+# never run and the gate still reports green (backlog 5fd85f30).
+expected_test_min = 9
+timeout_seconds = 300
+description = "The plugin's declared surface, its dispatch and its manifest are one set. Run: kagami test --scope SecretsPluginManifest"
+
+[[scopes]]
 name = "HankoMCPStdioRatchet"
 language = "swift"
 test_target_name = "ShiSecretsTests"
