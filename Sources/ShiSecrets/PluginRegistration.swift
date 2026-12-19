@@ -1,6 +1,6 @@
 // PluginRegistration — ShiSecretsPlugin: PluginCLISurface conformance.
 //
-// Registers `secrets` verb + 9 sub-verbs with shikki-cli at plugin install time.
+// Registers the `secrets` verb and every `SecretsSubVerb` with shikki-cli at install time.
 // Also registers VaultUriDeprecatedCheck via PluginDoctorRegistrar.
 //
 // BR-SSEC-06: plugin conforms to PluginCLISurface from shikki-plugin-api v0.1.3+.
@@ -11,33 +11,12 @@ import ShiSecretsClient
 import ShiSecretsKit
 import ShikkiPluginAPI
 
-/// ShiSecretsPlugin — registers `shi secrets` verb and its 11 sub-verbs with shikki-cli.
+/// ShiSecretsPlugin — registers the `shi secrets` verb and every ``SecretsSubVerb`` with shikki-cli.
 public struct ShiSecretsPlugin: PluginCLISurface {
 
     public static let verb = "secrets"
 
-    public static let subVerbs: [String] = [
-        "list",
-        "get",
-        "issue",
-        "set",
-        "status",
-        "secrets-to-env",
-        "to-env",
-        "delete",
-        "cutover",
-        "install",
-        "rotate",
-        "blast-radius",
-        "revoke",
-        "audit",
-        "brokerd",
-        "setup",
-        "unlock",
-        "login",
-        "logout",
-        "status",
-    ]
+    public static let subVerbs: [String] = SecretsSubVerb.allCases.map(\.rawValue)
 
     /// Dispatch entry-point called by shikki-cli for `shi secrets <subVerb> [args...]`.
     /// The one ``PluginOutput`` is built here from this invocation's arguments.

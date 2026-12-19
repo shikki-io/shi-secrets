@@ -21,4 +21,25 @@ steps:
       # The local backend gives each run a throwaway HOME under /var/folders, and
       # kagami refuses to keep its history inside that sweep zone.
       - export HOME="$$(dscl . -read /Users/$$(id -un) NFSHomeDirectory | awk '{print $$2}')"
-      - kagami test --strict --scope ShiSecretsBrokerProcessE2E
+      # Build BEFORE the timed scope. `kagami test` compiles the test target if it has to,
+      # and the scope declares timeout_seconds = 290 -- so on a cold or contended agent the
+      # compile is spent inside the window meant for the tests. Measured 2026-12-19: the two
+      # runs that failed (pipeline 164 on main d7f74d8, 167 on PR 97 01c8c616) took 18m40s
+      # and 17m41s; the two that passed took 1m44s and 5m05s. The same scope ran six times
+      # locally in clean worktrees at BOTH commits and passed 7/7 every time, so the step was
+      # timing the build, not finding a defect. Raising the timeout would have moved a floor
+      # to make a test pass; this takes the compile out of the measurement instead.
+      - swift build --build-tests
+      # --build-timeout is the budget for kagami's whole build+test process and defaults to
+      # 900s. Its own help reads "Set lower in CI with warm caches" -- so the default is sized
+      # for a WARM cache, and this agent's workspace is thrown away between runs. Measured
+      # 2026-12-19: the cold build here took 960s (kagami run 5EC39A49 recorded
+      # build_duration_ms=960469, run_duration_ms=0, no diagnostics), i.e. it was killed at the
+      # 900s mark with the compile unfinished -- which is why the verdict was build_failed with
+      # an empty error_tail and no test ever ran.
+      #
+      # This raises the COMPILER's budget on a cold agent, not the scope's own
+      # timeout_seconds = 290, which still bounds the tests and still asserts the broker comes
+      # up promptly. Sizing a build budget is not moving a test floor: no assertion is weakened
+      # by it, and the scope is 7/7 green locally at this head (917AFA86).
+      - kagami test --strict --scope ShiSecretsBrokerProcessE2E --build-timeout 2400

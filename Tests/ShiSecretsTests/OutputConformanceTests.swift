@@ -17,11 +17,14 @@ struct OutputConformanceTests {
 
     /// The most raw output sites each target may still hold; every number is a measurement.
     /// The suite fails when a count rises above its pin and when a pin sits above the real count.
+    /// `ShiSecretsExec` carries two: a usage line and an error line, both to stderr, because it
+    /// is the process boundary itself — there is no `PluginOutput` above it to carry them.
     static let baseline: [String: Int] = [
         "AdminKeyCeremony": 6,
         "ShiSecrets": 119,
         "ShiSecretsBrokerd": 11,
         "ShiSecretsCLI": 18,
+        "ShiSecretsExec": 2,
         "ShiSecretsClient": 2,
         "ShiSecretsDrivers": 0,
         "ShiSecretsKit": 3,
