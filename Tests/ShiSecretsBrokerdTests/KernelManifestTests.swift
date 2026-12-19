@@ -13,7 +13,7 @@ import Testing
 struct KernelManifestTests {
 
     private func deployDir() -> URL {
-        MonorepoArtefacts.deployDirectory("nuc-dev/kernel-manifests")
+        MonorepoArtefacts.deployDirectory("nuc-dev", "kernel-manifests")
     }
 
     private var isMonorepoContext: Bool {

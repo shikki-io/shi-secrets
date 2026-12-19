@@ -16,7 +16,7 @@ struct SystemdUnitTests {
     /// `deploy/nuc-dev/systemd/*`. The deploy files are checked-in
     /// plain text; no bundle resource copy needed.
     private func deployDir() -> URL {
-        MonorepoArtefacts.deployDirectory("nuc-dev/systemd")
+        MonorepoArtefacts.deployDirectory("nuc-dev", "systemd")
     }
 
     private var isMonorepoContext: Bool {

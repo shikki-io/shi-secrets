@@ -167,6 +167,7 @@ let package = Package(
         .testTarget(
             name: "ShiSecretsBrokerdTests",
             dependencies: [
+                .product(name: "CoreKitTestSupport", package: "CoreKit"),
                 .product(name: "CoreKit", package: "CoreKit"),
                 "ShiSecretsBrokerd",
                 "ShiSecretsKit",
@@ -200,6 +201,7 @@ let package = Package(
         .testTarget(
             name: "ShiSecretsIntegrationTests",
             dependencies: [
+                .product(name: "CoreKitTestSupport", package: "CoreKit"),
                 .product(name: "CoreKit", package: "CoreKit"),
                 "ShiSecretsBrokerd",
                 "ShiSecretsCLI",

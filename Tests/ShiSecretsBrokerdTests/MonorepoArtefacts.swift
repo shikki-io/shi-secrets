@@ -1,42 +1,37 @@
+import CoreKitTestSupport
 import Foundation
 
 /// Where the shikki monorepo's `deploy/` artefacts live, when this suite runs inside it.
 ///
 /// `KernelManifestTests` and `SystemdUnitTests` both assert on files that exist in the
 /// monorepo and not in this standalone repository, so both need the same two answers: the
-/// repository this test file belongs to, and whether the monorepo tree is present. One
-/// definition per test target -- the integration target carries its own, because a target
-/// cannot see another's sources without a shared support target, which a third consumer
-/// would justify and two do not.
+/// root those artefacts hang off, and whether the tree is present at all.
 ///
-/// Resolution anchors on the `.git` entry rather than counting directories. A fixed number
-/// of hops cannot be right in both layouts: the monorepo nests these files under
-/// `packages/ShiSecrets/`, the standalone repo does not, so the five hops this replaces
-/// landed two levels ABOVE the standalone repo and sampled whatever sat beside the checkout.
-/// Measured on #97: run from `~/.shikki/tmp/<lane>/<worktree>` the climb reached
-/// `~/.shikki/tmp`, found an unrelated `runbooks/` directory and turned five passing tests
-/// red. Anchoring on `.git` cannot resolve outside the repository, and stays correct in the
-/// monorepo, where the worktree root is what carries `deploy/`.
+/// The root comes from `TestPackagePaths.packageRoot()`, CoreKit's test-path source of truth,
+/// which walks up to the `Package.swift` that owns the file. The five-hop climb this replaces
+/// was not bounded by anything: it fits the monorepo, where these files sit under
+/// `packages/ShiSecrets/`, and overshoots the standalone repo by two, so it resolved to
+/// whatever happened to sit beside the checkout. Measured on #97 -- run from
+/// `~/.shikki/tmp/<lane>/<worktree>` the climb reached `~/.shikki/tmp`, found another lane's
+/// `runbooks/` directory and turned five passing tests red.
+///
+/// In the monorepo the artefacts hang off the worktree root rather than off this package, so
+/// one step is taken past `packages/` -- recognised by that directory's NAME, never by a hop
+/// count, and taken only when it is actually there.
 enum MonorepoArtefacts {
 
-    /// A git worktree stores `.git` as a FILE, so presence is tested, not directory-ness.
-    static let repositoryRoot: URL = {
-        var candidate = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-        while candidate.path != "/" {
-            if FileManager.default.fileExists(atPath: candidate.appending(path: ".git").path) {
-                return candidate
-            }
-            candidate = candidate.deletingLastPathComponent()
-        }
-        return URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
+    private static let packagesDirName = "packages"
+    private static let deployDirName = "deploy"
+
+    static let artefactRoot: URL = {
+        let packageRoot = TestPackagePaths.packageRoot()
+        let parent = packageRoot.deletingLastPathComponent()
+        return parent.lastPathComponent == packagesDirName ? parent.deletingLastPathComponent() : packageRoot
     }()
 
-    static func deployDirectory(_ relative: String) -> URL {
-        relative.split(separator: "/").reduce(repositoryRoot.appending(path: "deploy")) {
-            $0.appending(path: String($1))
-        }
+    /// Components, not a joined string: a separator literal is itself a hardcoded path.
+    static func deployDirectory(_ components: String...) -> URL {
+        components.reduce(artefactRoot.appending(path: deployDirName)) { $0.appending(path: $1) }
     }
 
     static func isPresent(_ url: URL) -> Bool {
