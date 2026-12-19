@@ -23,19 +23,23 @@ All date fields in broker wire messages use **ISO 8601 RFC 3339 UTC, whole-secon
 - **Required** — date fields are non-optional. A missing or null `last_rotated`
   / `rotation_due` is a protocol error and will throw `DecodingError`.
 
-### Encoder configuration (all call sites)
+### Codec configuration (all call sites)
+
+No call site configures a codec. CoreKit's `JSONCoding` is the fleet source of truth, and
+every flavour it ships already encodes dates as ISO-8601 — the one exception, `numericDates`,
+is named for the fact that it does not.
 
 ```swift
-let encoder = JSONEncoder()
-encoder.dateEncodingStrategy = .iso8601
+let codec = JSONCodec(flavour: .canonical)   // the wire flavour: sorted keys, ISO-8601 dates
+let data = try codec.encode(frame)
+let frame = try codec.decode(BrokerWireFrame.self, from: data)
 ```
 
-### Decoder configuration (all call sites)
-
-```swift
-let decoder = JSONDecoder()
-decoder.dateDecodingStrategy = .iso8601
-```
+Resolve it from the container (`JSONCodec.resolved()`) where the host may substitute one, and
+name the flavour where the bytes are a contract — a signature, a file already on disk, or a
+documented CLI output. `CodecAndLintConformanceTests` fails the build if this package builds a
+`JSONEncoder` or `JSONDecoder` by hand: a shape CoreKit cannot express belongs in CoreKit as a
+new `JSONCodec.Flavour`, not here.
 
 ---
 

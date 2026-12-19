@@ -158,9 +158,25 @@ type_patterns = ["CodecAndLintConformanceTests"]
 # so `kagami test --scope ShiSecretsTests` answered 13/13 — OutputConformance's 9 plus
 # HankoMCPStdioRatchet's 4 — and the ratchet never ran. A ratchet nothing runs is a
 # comment. 5 tests at the head that registers it.
-expected_test_min = 5
+expected_test_min = 4
 timeout_seconds = 300
 description = "The codec comes from CoreKit, the hand-built encoders stay two, and nothing new silences the fleet lint. Run: kagami test --scope CodecAndLintConformance"
+
+[[scopes]]
+name = "TokenSigningBytesFrozen"
+language = "swift"
+test_target_name = "ShiSecretsKitTests"
+package_path = "."
+source_paths = ["Sources/ShiSecretsKit/Token/"]
+test_file_patterns = ["**/Tests/ShiSecretsKitTests/TokenSigningBytesAreFrozenTests.swift"]
+type_patterns = ["TokenSigningBytesAreFrozenTests"]
+# Registered in the same commit as the suite. The goldens are pasted constants captured from
+# the encoder this change deletes; a detached signature does not fail loudly when the bytes
+# move, so this scope is the only thing standing between a flavour swap and every token in
+# circulation failing to verify.
+expected_test_min = 3
+timeout_seconds = 300
+description = "The ShikkiSBT signing bytes are frozen against the pre-CoreKit-0.24.0 encoder. Run: kagami test --scope TokenSigningBytesFrozen"
 
 [[scopes]]
 name = "HankoMCPStdioRatchet"

@@ -146,6 +146,6 @@ public struct SecretsStatusReport: Codable, Equatable, Sendable {
 
     /// Stable JSON for `--json`: sorted keys, snake_case, ISO-8601 dates.
     public func json() throws -> String {
-        String(decoding: try FleetCodecGap.runStateJSON.encode(self), as: UTF8.self)
+        String(decoding: try JSONCodec(flavour: .snakeCasePretty).encode(self), as: UTF8.self)
     }
 }

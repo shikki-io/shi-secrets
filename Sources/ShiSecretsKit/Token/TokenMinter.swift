@@ -182,7 +182,7 @@ public actor TokenMinter {
     /// Canonical JSON form of the claims, used as the Ed25519 signing
     /// input + verifier input.
     public static func canonicalize(_ claims: ShikkiSBT.Claims) throws -> Data {
-        try FleetCodecGap.tokenSigning.encode(claims)
+        try JSONCodec(flavour: .numericDatesSorted).encode(claims)
     }
 
     /// Generates a proper ULID: 48-bit millisecond timestamp + 80-bit

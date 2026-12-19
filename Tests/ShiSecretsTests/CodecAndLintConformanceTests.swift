@@ -11,14 +11,14 @@ import Testing
 @Suite("Codec and lint conformance")
 struct CodecAndLintConformanceTests {
 
-    /// The codec source of truth is CoreKit's ``JSONCoding``. This is the only file that may still build a
-    /// `JSONEncoder` by hand, and only for the two shapes no ``JSONCodec/Flavour`` produces — see
-    /// ``FleetCodecGap``. obyw-one/CoreKit#72 adds both flavours and empties this file.
-    static let codecSourceOfTruth = "Sources/ShiSecretsKit/Codec/SecretsCodec.swift"
-
-    /// How many hand-built encoders ``FleetCodecGap`` may hold. Shrinks to nothing when shi-secrets takes
-    /// the CoreKit that carries `numericDatesSorted` and `snakeCasePretty`; it never grows.
-    static let fleetCodecGapPin = 2
+    /// How many JSON codecs this package may build by hand: none. CoreKit's ``JSONCoding`` is the
+    /// fleet source of truth and, since 0.24.0, carries every flavour shi-secrets needs —
+    /// `numericDatesSorted` for the SBT signing bytes and `snakeCasePretty` for `hanko status --json`
+    /// (obyw-one/CoreKit#72). The file that held the last two, `Codec/SecretsCodec.swift`, is deleted.
+    ///
+    /// This is a floor, not a ratchet to be nudged: a shape CoreKit cannot express belongs in CoreKit as
+    /// a new ``JSONCodec/Flavour``, so raising this number is the thing it exists to prevent.
+    static let handBuiltCodecPin = 0
 
     /// Files that may still silence a fleet rule, with the count each may hold. `SecretsPaths` declares the
     /// shikki home for a daemon that deliberately does not link ``ShikkiPluginAPI``, so the name is spelled
@@ -27,24 +27,15 @@ struct CodecAndLintConformanceTests {
         "Sources/ShiSecretsKit/Paths/SecretsPaths.swift": 1,
     ]
 
-    @Test("no call site builds its own JSON codec")
-    func everyCodecComesFromTheSourceOfTruth() throws {
-        let offenders = try Self.scan { line in
+    @Test("no file in this package builds a JSON codec by hand")
+    func theHandBuiltCodecCountIsZero() throws {
+        let built = try Self.scan { line in
             line.contains("JSONEncoder" + "()") || line.contains("JSONDecoder" + "()")
         }
-        .filter { $0.file != Self.codecSourceOfTruth }
-        let report = "configure the codec in \(Self.codecSourceOfTruth) and name it at the call site:\n"
-            + offenders.map(\.description).joined(separator: "\n")
-        #expect(offenders.isEmpty, "\(report)")
-    }
-
-    @Test("the hand-built encoders stay exactly the two CoreKit cannot yet express")
-    func theFleetCodecGapNeverGrows() throws {
-        let gap = try Self.scan { $0.contains("JSONEncoder" + "()") || $0.contains("JSONDecoder" + "()") }
-            .filter { $0.file == Self.codecSourceOfTruth }
-        let report = "\(Self.codecSourceOfTruth) builds \(gap.count) codecs, pinned at "
-            + "\(Self.fleetCodecGapPin). A new one belongs in CoreKit as a JSONCodec.Flavour, not here."
-        #expect(gap.count <= Self.fleetCodecGapPin, "\(report)")
+        let report = "this package builds \(built.count) JSON codecs by hand, pinned at "
+            + "\(Self.handBuiltCodecPin). A shape CoreKit cannot express belongs in CoreKit as a "
+            + "JSONCodec.Flavour, not here:\n" + built.map(\.description).joined(separator: "\n")
+        #expect(built.count == Self.handBuiltCodecPin, "\(report)")
     }
 
     @Test("no file silences more fleet rules than its pin")
