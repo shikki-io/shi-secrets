@@ -2,13 +2,12 @@ import Foundation
 @testable import ShiSecretsBrokerd
 import Testing
 
-// SystemdUnitTests — validates that the shikki-kerneld.service systemd unit
-// and its drop-in files meet the W1+ hardening requirements.
-//
-// NOTE: The deploy/ directory lives in the shikki monorepo, not in the
-// standalone shi-secrets repository. Each test guards with isMonorepoContext
-// and returns early when running outside the monorepo (e.g., standalone
-// repo CI). Assertions are only enforced in the monorepo context.
+/// Validates that the `shikki-kerneld.service` systemd unit and its drop-in files meet the
+/// W1+ hardening requirements.
+///
+/// `deploy/` lives in the shikki monorepo, not in this standalone repository, so each test
+/// guards on `isMonorepoContext` and returns early outside it. The root comes from
+/// `MonorepoArtefacts`, which is bounded by the repository.
 
 @Suite("SystemdUnit")
 struct SystemdUnitTests {
@@ -17,20 +16,11 @@ struct SystemdUnitTests {
     /// `deploy/nuc-dev/systemd/*`. The deploy files are checked-in
     /// plain text; no bundle resource copy needed.
     private func deployDir() -> URL {
-        let file = URL(fileURLWithPath: #filePath)
-        // .../packages/ShiSecrets/Tests/ShiSecretsBrokerdTests/SystemdUnitTests.swift
-        //           5     4                 3                        2              1
-        return file
-            .deletingLastPathComponent()   // ShiSecretsBrokerdTests
-            .deletingLastPathComponent()   // Tests
-            .deletingLastPathComponent()   // ShiSecrets
-            .deletingLastPathComponent()   // packages
-            .deletingLastPathComponent()   // worktree root
-            .appendingPathComponent("deploy/nuc-dev/systemd", isDirectory: true)
+        MonorepoArtefacts.deployDirectory("nuc-dev/systemd")
     }
 
     private var isMonorepoContext: Bool {
-        FileManager.default.fileExists(atPath: deployDir().path)
+        MonorepoArtefacts.isPresent(deployDir())
     }
 
     @Test("single shikki-kerneld.service unit; no timer files anywhere under deploy/nuc-dev/systemd")

@@ -1,36 +1,47 @@
 import Foundation
 import Testing
 
-// T72 — DR runbook + 3 vendor rotation runbooks + exercise evidence.
-//
-// Tests assert presence + mandatory headings for:
-//   runbooks/shikki-secrets-dr.md
-//   runbooks/shikki-secrets-rotate-ovh.md
-//   runbooks/shikki-secrets-rotate-brevo.md
-//   runbooks/shikki-secrets-rotate-github.md
-//   reports/shikki-secrets-dr-exercise-2026-04-20.md
-//
-// NOTE: These tests are authored for the shikki monorepo at
-// `deploy/nuc-dev/` and `runbooks/`. In the standalone shi-secrets repo the
-// paths do not exist; each test guards with a path-exists check and returns
-// early rather than failing.
+/// T72 — DR runbook + 3 vendor rotation runbooks + exercise evidence.
+///
+/// Asserts presence and mandatory headings for `runbooks/shikki-secrets-dr.md`, the three
+/// vendor rotation runbooks (ovh, brevo, github) and
+/// `reports/shikki-secrets-dr-exercise-2026-04-20.md`.
+///
+/// Those artefacts live in the shikki monorepo, not in this standalone repo, so every test
+/// guards on `isMonorepoContext` and returns early here rather than failing.
 
 @Suite("DRRunbook")
 struct DRRunbookTests {
 
-    /// Navigate up from the test file to the worktree root.
-    /// In the monorepo the structure is:
-    ///   <repo-root>/packages/ShiSecrets/Tests/ShiSecretsIntegrationTests/<file>
-    /// In the standalone repo the file sits at:
-    ///   <repo-root>/Tests/ShiSecretsIntegrationTests/<file>
-    private var repoRoot: URL {
-        URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent()   // ShiSecretsIntegrationTests/
-            .deletingLastPathComponent()   // Tests/
-            .deletingLastPathComponent()   // packages/ShiSecrets/ (or repo root in standalone)
-            .deletingLastPathComponent()   // packages/ (or ignored in standalone)
-            .deletingLastPathComponent()   // worktree root (or one level too high in standalone)
-    }
+    /// The repository the test file belongs to, found by walking up to the `.git` entry
+    /// rather than by counting directories.
+    ///
+    /// A fixed number of hops cannot be right in both layouts: the monorepo nests this file
+    /// under `packages/ShiSecrets/`, the standalone repo does not, so five hops lands two
+    /// levels ABOVE the standalone repo and the suite starts reading whatever happens to sit
+    /// beside the checkout. Measured: run from `~/.shikki/tmp/<lane>/<worktree>` the climb
+    /// reached `~/.shikki/tmp`, found an unrelated `runbooks/` directory there, concluded it
+    /// was in the monorepo and failed five tests that pass from the ordinary checkout.
+    ///
+    /// Anchoring on `.git` is bounded by construction -- it can never resolve outside the
+    /// repository -- and it is still correct in the monorepo, where the worktree root is what
+    /// carries `runbooks/`. A git worktree stores `.git` as a FILE, so presence is tested, not
+    /// directory-ness.
+    private static let repoRoot: URL = {
+        var candidate = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        while candidate.path != "/" {
+            if FileManager.default.fileExists(atPath: candidate.appending(path: ".git").path) {
+                return candidate
+            }
+            candidate = candidate.deletingLastPathComponent()
+        }
+        return URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+    }()
+
+    private var repoRoot: URL { Self.repoRoot }
 
     private func read(_ relative: String) -> String? {
         let url = repoRoot.appendingPathComponent(relative)
@@ -45,10 +56,7 @@ struct DRRunbookTests {
 
     @Test("DR runbook exists — runbooks/shikki-secrets-dr.md documents reseed on new hardware")
     func test_dr_runbookExists_atRunbooksShiSecretsDrMd_documentsReseedOnNewHardware() throws {
-        guard isMonorepoContext else {
-            // Not in monorepo — DR runbook lives outside this repo's boundary.
-            return
-        }
+        guard isMonorepoContext else { return }
         let text = read("runbooks/shikki-secrets-dr.md")
         #expect(text != nil, "runbooks/shikki-secrets-dr.md missing")
         guard let t = text else { return }
@@ -80,7 +88,6 @@ struct DRRunbookTests {
     func test_integration_drRunbookDryRun_reconstructsBrokerWithinSlo() {
         guard isMonorepoContext else { return }
         let text = read("runbooks/shikki-secrets-dr.md") ?? ""
-        // SLO line pinned so ops operators can't delete it.
         #expect(text.contains("SLO"))
         #expect(text.contains("60 min"))
     }

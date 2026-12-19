@@ -2,29 +2,22 @@ import Foundation
 @testable import ShiSecretsBrokerd
 import Testing
 
-// KernelManifestTests — asserts that the signed kernel manifest for
-// shikki-secrets-brokerd exists under deploy/nuc-dev/kernel-manifests/.
-//
-// NOTE: The deploy/ directory lives in the shikki monorepo, not in the
-// standalone shi-secrets repository. The test guards with an isMonorepoContext
-// check and returns early when running outside the monorepo (e.g., standalone
-// repo CI). Assertions are only enforced in the monorepo context.
+/// Asserts that the signed kernel manifest for shikki-secrets-brokerd exists under
+/// `deploy/nuc-dev/kernel-manifests/`.
+///
+/// That directory lives in the shikki monorepo, not in this standalone repository, so each
+/// test guards on `isMonorepoContext` and returns early outside it. The root comes from
+/// `MonorepoArtefacts`, which is bounded by the repository.
 
 @Suite("KernelManifest")
 struct KernelManifestTests {
 
     private func deployDir() -> URL {
-        URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-            .appendingPathComponent("deploy/nuc-dev/kernel-manifests", isDirectory: true)
+        MonorepoArtefacts.deployDirectory("nuc-dev/kernel-manifests")
     }
 
     private var isMonorepoContext: Bool {
-        FileManager.default.fileExists(atPath: deployDir().path)
+        MonorepoArtefacts.isPresent(deployDir())
     }
 
     @Test("kernel manifest declares broker service under shikki-kernel — signed by ops key")
