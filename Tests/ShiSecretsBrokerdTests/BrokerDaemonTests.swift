@@ -1,3 +1,4 @@
+import CoreKit
 import Crypto
 import Foundation
 @testable import ShiSecretsBrokerd
@@ -309,8 +310,7 @@ struct BrokerDaemonTests {
             issuedAt: Date(timeIntervalSince1970: 1_777_000_000),
             tools: []
         )
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
+        let encoder = JSONCodec()
         let bytes = try encoder.encode(manifest)
         let sig = try manifestKey.signature(for: bytes)
 

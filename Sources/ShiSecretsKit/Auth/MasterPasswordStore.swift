@@ -1,3 +1,4 @@
+import CoreKit
 import Foundation
 
 /// The vault account email and master password kept in the Keychain so an
@@ -126,7 +127,7 @@ public struct SecItemMasterPasswordStore: MasterPasswordStore {
         case errSecSuccess:
             if let gate { try await gate.authenticate(reason: "Unlock the shikki vault") }
             guard let data = result as? Data,
-                  let entry = try? JSONDecoder.secrets.decode(MasterPasswordEntry.self, from: data)
+                  let entry = try? JSONCodec.resolved().decode(MasterPasswordEntry.self, from: data)
             else { throw MasterPasswordStoreError.malformed }
             return entry
         case errSecItemNotFound:
@@ -139,7 +140,7 @@ public struct SecItemMasterPasswordStore: MasterPasswordStore {
     public func write(_ entry: MasterPasswordEntry) async throws(MasterPasswordStoreError) {
         let data: Data
         do {
-            data = try JSONEncoder.secrets.encode(entry)
+            data = try JSONCodec.resolved().encode(entry)
         } catch {
             throw .malformed
         }

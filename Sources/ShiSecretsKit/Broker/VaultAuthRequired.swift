@@ -1,3 +1,4 @@
+import CoreKit
 import Foundation
 
 // VaultAuthRequired - the vault needs the operator to act before a request
@@ -85,7 +86,7 @@ public struct VaultAuthRequired: Swift.Error, Sendable, Equatable, CustomStringC
         get throws(RenderError) {
             let body = JSONBody(error: kind.rawValue, reason: kind.rawValue, remedy: remedy, message: message)
             do {
-                return String(decoding: try JSONEncoder.secretsLine.encode(body), as: UTF8.self)
+                return String(decoding: try JSONCodec(flavour: .canonical).encode(body), as: UTF8.self)
             } catch {
                 throw RenderError(reason: String(describing: error))
             }

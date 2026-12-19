@@ -362,7 +362,7 @@ final class FakeVaultwardenServer: Sendable {
         let data = buffer.getData(at: buffer.readerIndex, length: buffer.readableBytes) ?? Data()
         let body: VWCipherCreateRequest
         do {
-            body = try JSONDecoder.secrets.decode(VWCipherCreateRequest.self, from: data)
+            body = try JSONCodec.numericDates.decode(VWCipherCreateRequest.self, from: data)
         } catch {
             return try Self.makeJSONResponse(
                 VWErrorBody(error: "invalid_body", error_description: nil),
@@ -419,7 +419,7 @@ final class FakeVaultwardenServer: Sendable {
         let data = buffer.getData(at: buffer.readerIndex, length: buffer.readableBytes) ?? Data()
         let body: VWCipherCreateRequest
         do {
-            body = try JSONDecoder.secrets.decode(VWCipherCreateRequest.self, from: data)
+            body = try JSONCodec.numericDates.decode(VWCipherCreateRequest.self, from: data)
         } catch {
             return try Self.makeJSONResponse(
                 VWErrorBody(error: "invalid_body", error_description: nil),
@@ -456,7 +456,7 @@ final class FakeVaultwardenServer: Sendable {
         _ value: T,
         status: HTTPStatus = .ok
     ) throws -> Response {
-        let data = try JSONEncoder.secrets.encode(value)
+        let data = try JSONCodec.numericDates.encode(value)
         var headers = HTTPHeaders()
         headers.add(name: .contentType, value: "application/json")
         return Response(

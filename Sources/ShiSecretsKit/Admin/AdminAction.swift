@@ -1,3 +1,4 @@
+import CoreKit
 import Crypto
 import Foundation
 
@@ -61,14 +62,13 @@ public struct AdminAction: Codable, Sendable, Equatable {
         self.actor = actor
     }
 
-    /// Canonical byte encoding for signing / verifying. Sorted-keys
-    /// JSON with ISO8601 dates. Both the signing tool and the
-    /// verifier MUST agree on this encoding byte-for-byte or every
-    /// signature is a `.badSignature`.
+    /// Canonical byte encoding for signing / verifying: sorted keys with ISO-8601 dates,
+    /// which is exactly ``JSONCodec/Flavour/standard``. Both the signing tool and the
+    /// verifier MUST agree on this encoding byte-for-byte or every signature is a
+    /// `.badSignature`, so this names the flavour rather than resolving one — a host that
+    /// registered a different codec would otherwise re-sign nothing and break everything.
     public func canonicalBytes() throws -> Data {
-        let encoder = JSONEncoder.secretsSorted
-        encoder.dateEncodingStrategy = .iso8601
-        return try encoder.encode(self)
+        try JSONCodec(flavour: .standard).encode(self)
     }
 }
 

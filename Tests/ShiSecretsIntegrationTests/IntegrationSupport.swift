@@ -1,3 +1,4 @@
+import CoreKit
 import Crypto
 import Foundation
 @testable import ShiSecretsBrokerd
@@ -114,8 +115,7 @@ enum IntegSupport {
             issuedAt: Date(timeIntervalSince1970: 1_777_000_000),
             tools: tools
         )
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
+        let encoder = JSONCodec()
         let bytes = try encoder.encode(manifest)
         let sig = try key.signature(for: bytes)
         return (bytes, Data(sig))

@@ -1,4 +1,5 @@
 // kagami-scope: exempt — resolver-exempt marker only (no behavioral change); package has no .kagami/scopes.yaml coverage.
+import CoreKit
 import Foundation
 import ShiSecretsKit
 
@@ -52,7 +53,7 @@ public struct SocketConnection: Sendable {
         // Read response frame
         let inFrame = try readFrame(fd: fd)
         do {
-            return try JSONDecoder.secrets.decode(WireResponse.self, from: inFrame)
+            return try JSONCodec.resolved().decode(WireResponse.self, from: inFrame)
         } catch {
             throw .wireDecodeFailed("response is not a wire frame: \(error)")
         }

@@ -1,3 +1,4 @@
+import CoreKit
 import Foundation
 import ShiSecretsKit
 
@@ -186,7 +187,7 @@ public struct DriverWoodpecker: SecretRotationDriver {
         repo: String, branch: String, ttl: Int, adminToken: String
     ) async throws -> (id: String, value: String, ttl: Int) {
         let effectiveTTL = min(ttl, Self.maxTokenTTL)
-        let body = try JSONEncoder.secrets.encode(WoodpeckerMintRequest(repo: repo, branch: branch, ttl: effectiveTTL))
+        let body = try JSONCodec.resolved().encode(WoodpeckerMintRequest(repo: repo, branch: branch, ttl: effectiveTTL))
         let request = DriverHTTPRequest(
             method: "POST",
             url: serverURL + "/api/user/token",
@@ -202,7 +203,7 @@ public struct DriverWoodpecker: SecretRotationDriver {
         }
         let decoded: WoodpeckerMintResponse
         do {
-            decoded = try JSONDecoder().decode(WoodpeckerMintResponse.self, from: response.body)
+            decoded = try JSONCodec.resolved().decode(WoodpeckerMintResponse.self, from: response.body)
         } catch {
             throw DriverHTTPError.transportFailed(message: "woodpecker mint response malformed: \(error)")
         }
@@ -229,7 +230,7 @@ public struct DriverWoodpecker: SecretRotationDriver {
     @discardableResult
     public func mint(repo: String, branch: String, ttl: Int) async throws -> (id: String, value: String, ttl: Int) {
         let effectiveTTL = min(ttl, Self.maxTokenTTL)
-        let body = try JSONEncoder.secrets.encode(WoodpeckerMintRequest(repo: repo, branch: branch, ttl: effectiveTTL))
+        let body = try JSONCodec.resolved().encode(WoodpeckerMintRequest(repo: repo, branch: branch, ttl: effectiveTTL))
         let request = DriverHTTPRequest(
             method: "POST",
             url: serverURL + "/api/user/token",
@@ -242,7 +243,7 @@ public struct DriverWoodpecker: SecretRotationDriver {
         }
         let decoded: WoodpeckerMintResponse
         do {
-            decoded = try JSONDecoder().decode(WoodpeckerMintResponse.self, from: response.body)
+            decoded = try JSONCodec.resolved().decode(WoodpeckerMintResponse.self, from: response.body)
         } catch {
             throw DriverHTTPError.transportFailed(message: "woodpecker mint response malformed: \(error)")
         }

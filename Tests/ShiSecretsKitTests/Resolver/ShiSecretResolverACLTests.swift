@@ -36,13 +36,12 @@ private actor UnreachableBackend: SecretsBackend {
 @Suite("ShiSecretResolver — ACL gating (TP-SSEC-05)")
 struct ShiSecretResolverACLTests {
 
-    private func uri(_ ns: String, _ key: String) -> ShiSecretURI {
-        // swiftlint:disable:next force_try
-        try! ShiSecretURI.parse("shi-secret://\(ns)/\(key)")
+    private func uri(_ ns: String, _ key: String) throws(ShiSecretURI.ParseError) -> ShiSecretURI {
+        try ShiSecretURI.parse("shi-secret://\(ns)/\(key)")
     }
 
     @Test("ACL denied → ACLDeniedError, broker/backend NEVER called")
-    func deniedShortCircuits() async {
+    func deniedShortCircuits() async throws {
         let sink = InMemoryAuditSink()
         let resolver = ShiSecretResolver(
             cache: InMemoryCache(),
@@ -54,7 +53,7 @@ struct ShiSecretResolverACLTests {
 
         do {
             _ = try await resolver.resolve(
-                uri: uri("obyw", "pb-admin"),
+                uri: try uri("obyw", "pb-admin"),
                 caller: PeerCredential(id: "intruder")
             )
             Issue.record("Expected ACLDeniedError")
@@ -86,7 +85,7 @@ struct ShiSecretResolverACLTests {
 
         // Allowed namespace → success.
         let v = try await resolver.resolve(
-            uri: uri("obyw", "pb-admin"),
+            uri: try uri("obyw", "pb-admin"),
             caller: PeerCredential(id: "test")
         )
         #expect(v.plaintext == "secret-for-obyw/pb-admin")
@@ -94,7 +93,7 @@ struct ShiSecretResolverACLTests {
         // Denied namespace → ACLDeniedError.
         do {
             _ = try await resolver.resolve(
-                uri: uri("cliff-tech", "api-token"),
+                uri: try uri("cliff-tech", "api-token"),
                 caller: PeerCredential(id: "test")
             )
             Issue.record("Expected ACLDeniedError for cliff-tech namespace")

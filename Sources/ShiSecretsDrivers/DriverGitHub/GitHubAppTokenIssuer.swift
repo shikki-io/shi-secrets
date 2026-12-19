@@ -1,3 +1,4 @@
+import CoreKit
 import Crypto
 import CryptoExtras
 import Foundation
@@ -110,16 +111,16 @@ public struct GitHubAppTokenIssuer: GitHubTokenIssuing {
                     "X-GitHub-Api-Version": "2022-11-28",
                     "User-Agent": "hanko",
                 ],
-                body: try JSONEncoder.secrets.encode(TokenBody(repositories: request.repositories))
+                body: try JSONCodec.resolved().encode(TokenBody(repositories: request.repositories))
             ))
         } catch {
             throw .unreachable(error.localizedDescription)
         }
         guard response.status == 201 else {
-            let refusal = try? JSONDecoder.secrets.decode(Refusal.self, from: response.body)
+            let refusal = try? JSONCodec.resolved().decode(Refusal.self, from: response.body)
             throw .rejected(status: response.status, message: refusal?.message ?? "no reason given")
         }
-        guard let token = try? JSONDecoder.secrets.decode(GitHubReadToken.self, from: response.body),
+        guard let token = try? JSONCodec.resolved().decode(GitHubReadToken.self, from: response.body),
               !token.token.isEmpty
         else { throw .malformedResponse }
         return token
@@ -134,8 +135,8 @@ public struct GitHubAppTokenIssuer: GitHubTokenIssuing {
         )
         do {
             let key = try _RSA.Signing.PrivateKey(pemRepresentation: credentials.privateKeyPEM)
-            let signed = try Self.base64URL(JSONEncoder.secrets.encode(Header()))
-                + "." + Self.base64URL(JSONEncoder.secrets.encode(claims))
+            let signed = try Self.base64URL(JSONCodec.resolved().encode(Header()))
+                + "." + Self.base64URL(JSONCodec.resolved().encode(claims))
             let signature = try key.signature(for: Data(signed.utf8), padding: .insecurePKCS1v1_5)
             return signed + "." + Self.base64URL(signature.rawRepresentation)
         } catch {

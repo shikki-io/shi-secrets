@@ -1,3 +1,4 @@
+import struct CoreKit.JSONCodec
 import Crypto
 import Foundation
 
@@ -14,7 +15,7 @@ public struct RawCipher: Sendable, Equatable {
     }
 
     var object: [String: JSONValue]? {
-        guard case let .object(fields)? = try? JSONDecoder.secrets.decode(JSONValue.self, from: json) else { return nil }
+        guard case let .object(fields)? = try? JSONCodec.resolved().decode(JSONValue.self, from: json) else { return nil }
         return fields
     }
 
@@ -28,7 +29,7 @@ public struct RawCipher: Sendable, Equatable {
 
     /// The JSON with keys sorted, so a re-serialisation compares equal.
     static func canonical(_ fields: [String: JSONValue]) throws -> Data {
-        let encoder = JSONEncoder.secretsSorted
+        let encoder = JSONCodec.resolved()
         return try encoder.encode(JSONValue.object(fields))
     }
 
@@ -112,7 +113,7 @@ public enum VaultBackup {
     }
 
     public static func seal(_ ciphers: [RawCipher], keys: SymmetricKeyPair, at date: Date = Date()) throws -> Data {
-        let encoder = JSONEncoder.secretsISO8601
+        let encoder = JSONCodec.resolved()
         let plain = try encoder.encode(Payload(createdAt: date, items: ciphers.map { .init(id: $0.id, json: $0.json) }))
         let box = try AES.GCM.seal(plain, using: key(from: keys))
         guard let combined = box.combined else { throw VaultBackupError.badFormat }
@@ -128,7 +129,7 @@ public enum VaultBackup {
         } catch {
             throw VaultBackupError.decryptFailed
         }
-        let decoder = JSONDecoder.secretsISO8601
+        let decoder = JSONCodec.resolved()
         guard let payload = try? decoder.decode(Payload.self, from: plain) else { throw VaultBackupError.badFormat }
         return payload.items.map { RawCipher(id: $0.id, json: $0.json) }
     }

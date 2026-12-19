@@ -10,6 +10,7 @@
 //           handle the new case explicitly — exhaustive switches break
 //           at compile-time which is exactly the desired contract)
 
+import CoreKit
 import Foundation
 import Testing
 @testable import ShiSecretsKit
@@ -43,13 +44,12 @@ struct ScopeBlastRadiusDeniedReasonTests {
             reason: .scopeBlastRadiusDenied,
             llmTouched: false
         )
-        let enc = JSONEncoder()
-        enc.outputFormatting = [.sortedKeys]
+        let enc = JSONCodec()
         let data = try enc.encode(row)
         let raw = String(data: data, encoding: .utf8) ?? ""
         #expect(raw.contains("scope_blast_radius_denied"))
 
-        let decoded = try JSONDecoder().decode(AuditRow.self, from: data)
+        let decoded = try JSONCodec().decode(AuditRow.self, from: data)
         #expect(decoded.reason == .scopeBlastRadiusDenied)
     }
 

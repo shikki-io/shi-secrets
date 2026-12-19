@@ -1,3 +1,4 @@
+import struct CoreKit.JSONCodec
 import Foundation
 import ShiSecretsDrivers
 import ShiSecretsKit
@@ -234,7 +235,7 @@ public actor BrokerWireDispatcher {
         // rows preserve the raw caller bytes.
         let payload: Data
         do {
-            payload = try JSONEncoder.secrets.encode(request)
+            payload = try JSONCodec.resolved().encode(request)
         } catch {
             return WireResponse(id: request.id, error: WireError(
                 code: WireErrorCode.internalError, message: "the request could not be recorded for audit: \(error)"
@@ -500,8 +501,8 @@ public actor BrokerWireDispatcher {
     private func dispatchVaultAudit(_ request: WireRequest, peerUid: UInt32) async -> WireResponse {
         if let denied = await requireOwner(request, peerUid: peerUid) { return denied }
         do {
-            let data = try JSONEncoder.secrets.encode(try await daemon.bwClient.vaultAudit())
-            return WireResponse(id: request.id, result: try JSONDecoder.secrets.decode(JSONValue.self, from: data))
+            let data = try JSONCodec.resolved().encode(try await daemon.bwClient.vaultAudit())
+            return WireResponse(id: request.id, result: try JSONCodec.resolved().decode(JSONValue.self, from: data))
         } catch {
             return WireResponse(id: request.id, error: WireError(
                 code: WireErrorCode.internalError, message: "vault.audit failed: \(error)"
@@ -1070,8 +1071,8 @@ public actor BrokerWireDispatcher {
         let apply = requested == BrokerWire.ReencryptParams.Mode.apply.rawValue
         do {
             let report = try await daemon.bwClient.safeReencrypt(apply: apply)
-            let data = try JSONEncoder.secrets.encode(report)
-            let json = try JSONDecoder.secrets.decode(JSONValue.self, from: data)
+            let data = try JSONCodec.resolved().encode(report)
+            let json = try JSONCodec.resolved().decode(JSONValue.self, from: data)
             if !report.succeeded {
                 return WireResponse(id: request.id, error: WireError(
                     code: WireErrorCode.internalError,
@@ -1111,8 +1112,8 @@ public actor BrokerWireDispatcher {
                 DecodingError.Context(codingPath: [], debugDescription: "params required")
             )
         }
-        let data = try JSONEncoder.secrets.encode(value)
-        return try JSONDecoder.secrets.decode(T.self, from: data)
+        let data = try JSONCodec.resolved().encode(value)
+        return try JSONCodec.resolved().decode(T.self, from: data)
     }
 }
 

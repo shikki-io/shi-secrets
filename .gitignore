@@ -23,3 +23,7 @@ DerivedData/
 reports/
 graphify-out/
 build/
+
+# per-agent local config: written by whatever agent runs here, never the repo's
+.claude/settings.json
+.shikki-agent-rules.md

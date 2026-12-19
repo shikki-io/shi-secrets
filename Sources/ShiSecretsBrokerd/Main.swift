@@ -81,7 +81,11 @@ struct BrokerMain {
     }
 
     /// Installed before bootstrap so a SIGTERM while sealed is honoured and its sender recorded.
+    /// The daemon's composition root. The fleet JSON codec is registered here, so every
+    /// `JSONCodec.resolved()` below answers from the container rather than from a per-call
+    /// default, and a test or a host can register a different one.
     static func main() async throws {
+        _ = DI.configure(for: .production, assemblies: [CoreKitJSONCodecAssembly()])
         nonisolated(unsafe) let stderr = FileHandle.standardError
         @Sendable func log(_ msg: String) {
             try? stderr.write(contentsOf: Data((msg + "\n").utf8))

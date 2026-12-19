@@ -8,6 +8,7 @@
 // externals, both gated through injectable `BrokerdProbing` protocol so tests
 // can swap in fakes).
 
+import CoreKit
 import Foundation
 import ShellKit
 import ShiSecretsKit
@@ -304,7 +305,7 @@ public struct StatusCommand {
             sync: describe(s.sync),
             overall: s.overall.rawValue
         )
-        let enc = JSONEncoder.secretsSorted
+        let enc = JSONCodec.resolved()
         do {
             return String(decoding: try enc.encode(out), as: UTF8.self)
         } catch {

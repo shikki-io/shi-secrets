@@ -1,3 +1,4 @@
+import CoreKit
 import Foundation
 import ShiSecretsKit
 import ShiSecretsClient
@@ -149,7 +150,7 @@ public struct TokenCommand: Sendable {
             }
             let signed: SignedAdminAction
             do {
-                let decoder = JSONDecoder.secretsISO8601
+                let decoder = JSONCodec.resolved()
                 signed = try decoder.decode(SignedAdminAction.self, from: bytes)
             } catch {
                 throw TokenCommandError.signedEnvelopeMalformed(detail: String(describing: error))

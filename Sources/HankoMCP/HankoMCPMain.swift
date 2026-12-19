@@ -1,3 +1,4 @@
+import CoreKit
 import HankoMCPKit
 import Logging
 import ShiSecretsClient
@@ -7,6 +8,7 @@ import ShiSecretsKit
 @main
 struct HankoMCPMain {
     static func main() async throws {
+        _ = DI.configure(for: .production, assemblies: [CoreKitJSONCodecAssembly()])
         /// stdout carries the protocol, so every log line goes to stderr.
         LoggingSystem.bootstrap { StreamLogHandler.standardError(label: $0) }
         let server = try await HankoMCPServer.make(

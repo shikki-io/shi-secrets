@@ -59,13 +59,13 @@ enum RunStateFile {
         try FileManager.default.createDirectory(
             at: url.deletingLastPathComponent(), withIntermediateDirectories: true
         )
-        let encoder = JSONEncoder.secretsISO8601
+        let encoder = JSONCodec.numericDates
         try encoder.encode(value).write(to: url, options: .atomic)
     }
 
     static func read<T: Decodable>(_ type: T.Type, from url: URL) -> T? {
         guard let data = try? Data(contentsOf: url) else { return nil }
-        let decoder = JSONDecoder.secretsISO8601
+        let decoder = JSONCodec.numericDates
         return try? decoder.decode(type, from: data)
     }
 }
@@ -146,6 +146,6 @@ public struct SecretsStatusReport: Codable, Equatable, Sendable {
 
     /// Stable JSON for `--json`: sorted keys, snake_case, ISO-8601 dates.
     public func json() throws -> String {
-        String(decoding: try JSONEncoder.secretsSnakeCase.encode(self), as: UTF8.self)
+        String(decoding: try JSONCodec(flavour: .snakeCasePretty).encode(self), as: UTF8.self)
     }
 }

@@ -69,7 +69,7 @@ struct HankoShellTests {
         let backend = RecordingBackend()
         let server = try await HankoMCPServer.make(hanko: Hanko(backend: backend), hasAgentToken: false)
         let reply = try #require(await server.handleMessage(try MCPRequest.getSecret(id: 1).line()))
-        let decoded = try JSONDecoder.secrets.decode(MCPReply.self, from: Data(reply.utf8))
+        let decoded = try JSONCodec.numericDates.decode(MCPReply.self, from: Data(reply.utf8))
         #expect(decoded.result?.isError == true)
         #expect(await backend.calls.isEmpty)
     }
@@ -113,7 +113,7 @@ private struct MCPRequest: Encodable {
     }
 
     func line() throws -> String {
-        String(decoding: try JSONEncoder.secretsLine.encode(self), as: UTF8.self)
+        String(decoding: try JSONCodec(flavour: .canonical).encode(self), as: UTF8.self)
     }
 }
 

@@ -1,3 +1,4 @@
+import CoreKit
 import Foundation
 import ShiSecretsClient
 import ShiSecretsKit
@@ -26,7 +27,7 @@ public struct SecretsVaultReencryptCommand {
             }
             let report = try await client.vaultReencryptSafe(apply: apply)
             if json {
-                print(String(decoding: try JSONEncoder.secretsPretty.encode(report), as: UTF8.self))
+                print(String(decoding: try JSONCodec.humanReadable.encode(report), as: UTF8.self))
             } else {
                 for line in report.lines() { print(line) }
                 if !apply { print("Dry run only. Re-run with --apply to back up, re-encrypt and verify.") }
@@ -55,7 +56,7 @@ public struct SecretsVaultAuditCommand {
             }
             let report = try await client.vaultAudit()
             if json {
-                print(String(decoding: try JSONEncoder.secretsPretty.encode(report), as: UTF8.self))
+                print(String(decoding: try JSONCodec.humanReadable.encode(report), as: UTF8.self))
             } else {
                 for line in report.lines() { print(line) }
             }

@@ -1,3 +1,4 @@
+import CoreKit
 import Crypto
 import CryptoExtras
 import Foundation
@@ -53,7 +54,7 @@ struct GitHubAppTokenIssuerTests {
         let sent = try #require(await http.requests().first)
         #expect(sent.method == "POST")
         #expect(sent.url.hasSuffix("/app/installations/456/access_tokens"))
-        let body = try JSONDecoder.secrets.decode(SentBody.self, from: try #require(sent.body))
+        let body = try JSONCodec.numericDates.decode(SentBody.self, from: try #require(sent.body))
         #expect(body.permissions == ["contents": "read", "metadata": "read"])
         #expect(body.repositories == ["shikki-plugin-api"])
 
@@ -62,7 +63,7 @@ struct GitHubAppTokenIssuerTests {
         try #require(parts.count == 3)
         let signature = _RSA.Signing.RSASignature(rawRepresentation: try decodeBase64URL(parts[2]))
         #expect(key.publicKey.isValidSignature(signature, for: Data("\(parts[0]).\(parts[1])".utf8), padding: .insecurePKCS1v1_5))
-        let claims = try JSONDecoder.secrets.decode(SentClaims.self, from: try decodeBase64URL(parts[1]))
+        let claims = try JSONCodec.numericDates.decode(SentClaims.self, from: try decodeBase64URL(parts[1]))
         #expect(claims.iss == "123")
         #expect(claims.iat == 1_800_000_000 - 60)
         #expect(claims.exp - claims.iat <= 600)
@@ -79,7 +80,7 @@ struct GitHubAppTokenIssuerTests {
             credentials: GitHubAppCredentials(appID: "123", privateKeyPEM: key.pemRepresentation, installationID: "456")
         )
 
-        let body = try JSONDecoder.secrets.decode(SentBody.self, from: try #require(await http.requests().first?.body))
+        let body = try JSONCodec.numericDates.decode(SentBody.self, from: try #require(await http.requests().first?.body))
         #expect(body.repositories == nil)
     }
 

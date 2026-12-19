@@ -1,3 +1,4 @@
+import CoreKit
 import Foundation
 @testable import ShiSecretsKit
 import Testing
@@ -15,7 +16,7 @@ struct VaultAuthRequiredTests {
     private func overTheWire(_ response: WireResponse) throws -> WireResponse {
         let frame = try encodeWireFrame(response)
         let (body, _) = try #require(extractNextFrame(from: frame))
-        return try JSONDecoder().decode(WireResponse.self, from: body)
+        return try JSONCodec.numericDates.decode(WireResponse.self, from: body)
     }
 
     @Test("codes are in the application range and do not collide")

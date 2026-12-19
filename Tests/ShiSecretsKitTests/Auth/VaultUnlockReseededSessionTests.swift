@@ -153,7 +153,7 @@ private struct MockTokenResponse: Encodable {
 /// Install mock token + prelogin responses for protectedKey + fixtureIter KDF.
 private func installMockResponses(protectedKey: String) throws {
     let issued = "mock-tok-\(UUID().uuidString)"  // shi-doctor: secret-scan exempt — fake fixture value
-    VaultUnlockMockProtocol.tokenBody = try JSONEncoder.secrets.encode(MockTokenResponse(
+    VaultUnlockMockProtocol.tokenBody = try JSONCodec.numericDates.encode(MockTokenResponse(
         accessToken: issued, expiresIn: 3600, tokenType: "Bearer",
         key: protectedKey, kdf: 0, kdfIterations: fixtureIter
     ))

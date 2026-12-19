@@ -1,3 +1,4 @@
+import CoreKit
 import Foundation
 @testable import ShiSecretsBrokerd
 import ShiSecretsKit
@@ -125,7 +126,7 @@ struct UnixSocketServerAcceptLoopTests {
         try writeRawFrame(req, to: pair.clientFd)
 
         let respFrame = try #require(readFrame(from: pair.clientFd))
-        let resp = try JSONDecoder().decode(WireResponse.self, from: respFrame)
+        let resp = try JSONCodec.numericDates.decode(WireResponse.self, from: respFrame)
         #expect(resp.id == "r2")
         #expect(resp.result == .string("hello-back"))
         #expect(resp.error == nil)
@@ -157,7 +158,7 @@ struct UnixSocketServerAcceptLoopTests {
         }
 
         let respFrame = try #require(readFrame(from: pair.clientFd))
-        let resp = try JSONDecoder().decode(WireResponse.self, from: respFrame)
+        let resp = try JSONCodec.numericDates.decode(WireResponse.self, from: respFrame)
         #expect(resp.error?.code == WireErrorCode.parseError)
         #expect(resp.id == nil)
 
@@ -349,7 +350,7 @@ struct UnixSocketServerAcceptLoopTests {
                 buf.append(byte)
             }
             guard !buf.isEmpty else { return nil }
-            return try? JSONDecoder().decode(WireResponse.self, from: buf)
+            return try? JSONCodec.numericDates.decode(WireResponse.self, from: buf)
         }
 
         // Five sequential connections.
