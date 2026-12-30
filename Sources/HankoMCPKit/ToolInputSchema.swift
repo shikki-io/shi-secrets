@@ -1,4 +1,5 @@
 import enum CoreKit.JSONValue
+import struct CoreKit.JSONCodec
 import Foundation
 import SwiftMCPCore
 
@@ -21,7 +22,8 @@ struct ToolInputSchema: Encodable {
     /// The schema in the form `MCPTool` publishes it.
     var published: JSONValue {
         do {
-            return try JSONDecoder.mcp.decode(JSONValue.self, from: JSONEncoder.mcp.encode(self))
+            let codec = JSONCodec()
+            return try codec.decode(JSONValue.self, from: codec.encode(self))
         } catch {
             preconditionFailure("a schema of strings always encodes: \(error)")
         }

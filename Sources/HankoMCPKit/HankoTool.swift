@@ -1,8 +1,9 @@
-import enum CoreKit.JSONValue
 import Foundation
 import ShiSecretsClient
 import ShiSecretsKit
 import SwiftMCPCore
+import enum CoreKit.JSONValue
+import struct CoreKit.JSONCodec
 
 /// Who a tool may act for. What an MCP tool returns lands in a model's context, so nothing is
 /// served on the operator's ambient access: without an agent token every tool refuses. The daemon
@@ -41,7 +42,8 @@ extension HankoTool {
     }
 
     private func decodeArguments(_ params: JSONValue?) throws -> Arguments {
-        let given = try params.map { try JSONEncoder.mcp.encode($0) } ?? Data("{}".utf8)
-        return try JSONDecoder.mcp.decode(Arguments.self, from: given)
+        let codec = JSONCodec()
+        let given = try params.map { try codec.encode($0) } ?? Data("{}".utf8)
+        return try codec.decode(Arguments.self, from: given)
     }
 }
