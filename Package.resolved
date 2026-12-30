@@ -1,5 +1,5 @@
 {
-  "originHash" : "473665f0ac0f4b5394fccebcb22cf7127d16cbc2074abe949031438af40ca80e",
+  "originHash" : "c7f6ece88a1a18d8bc6ca09116c9a6cb297a3b1e68b3b57540566f55330f390c",
   "pins" : [
     {
       "identity" : "async-http-client",
@@ -42,8 +42,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/obyw-one/CoreKit.git",
       "state" : {
-        "revision" : "9bd9cf5ca7c9aba47cbe3cc25b9c6f8b67870541",
-        "version" : "0.24.0"
+        "revision" : "23d357449ffa1261c1f832441075e6fa2499ba96",
+        "version" : "0.25.0"
       }
     },
     {
@@ -69,8 +69,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/obyw-one/NetKit.git",
       "state" : {
-        "revision" : "58ac1c55379ea157eca42433755d4a502b34a809",
-        "version" : "3.3.0"
+        "revision" : "91000938433ed17df9ea64e4a3b029e876e8a449",
+        "version" : "3.5.0"
       }
     },
     {
@@ -96,8 +96,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/shikki-io/ShellKit.git",
       "state" : {
-        "revision" : "878b96cb6c962014b24b34e53cbf106897d0d3ca",
-        "version" : "0.14.0"
+        "revision" : "eae88793a179291dc712a1df618215d8ad1da1e2",
+        "version" : "0.21.0"
       }
     },
     {
@@ -105,8 +105,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/FJ-Studios/shikki-plugin-api.git",
       "state" : {
-        "revision" : "8625562c21ca40240dcb671aaf0c008653aab332",
-        "version" : "0.29.0"
+        "revision" : "89680322b9eb7fc12509e4704e6c65f63611d01f",
+        "version" : "0.36.0"
       }
     },
     {
@@ -231,8 +231,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/apple/swift-nio.git",
       "state" : {
-        "revision" : "6db9d9abd92ad7399b8a564cafbb87d3507245fa",
-        "version" : "2.104.0"
+        "revision" : "ba59188d8fe2b3ae302e70d8836c62a0d50fc38d",
+        "version" : "2.106.1"
       }
     },
     {
@@ -330,8 +330,17 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/obyw-one/SwiftMCP.git",
       "state" : {
-        "revision" : "6e46481167294b3786aef2efbe1b219bbe63faf0",
-        "version" : "0.8.0"
+        "revision" : "fee34b2360ee9a3a92a7f125ff7b17ab3f3c6b66",
+        "version" : "0.20.0"
+      }
+    },
+    {
+      "identity" : "toon-swift",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/toon-format/toon-swift.git",
+      "state" : {
+        "revision" : "e9ae088d1846122faf7dff0066b5d93c12cbc707",
+        "version" : "0.5.2"
       }
     },
     {
