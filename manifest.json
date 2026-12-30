@@ -1,7 +1,7 @@
 {
   "id": "shikki-io/shi-secrets",
   "displayName": "shi-secrets — the fleet's secret broker",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "source": {
     "type": "marketplace",
     "url": "https://github.com/shikki-io/shi-secrets",

@@ -11,6 +11,25 @@ Versioning is semantic with a `0.` major, so a **minor may break**: SwiftPM
 treats `0.y.z` the way it treats a major, and consumers declaring
 `from: "0.9.1"` do **not** pick up `0.10.0` automatically.
 
+## 0.15.0 — 2026-12-30
+
+MINOR, pre-1.0. One behaviour change for anyone embedding the kit, and a plugin
+where there was only a library.
+
+- **shi-secrets ships a plugin, not just a library** (#97). The package now
+  carries a plugin surface alongside `ShiSecretsKit`.
+- **The JSON codec is CoreKit's, resolved from the container** (#96). The kit no
+  longer carries its own codec vocabulary.
+- **Kit floors move to the current releases** (#99): ShellKit 0.14.0 -> 0.21.0 and
+  SwiftMCP 0.8.0 -> 0.20.0. SwiftMCP 0.20.0 dropped `JSONEncoder.mcp` /
+  `JSONDecoder.mcp`, so the three call sites in `HankoMCPKit` encode through
+  CoreKit's `JSONCodec` at the `.standard` flavour — ISO-8601 plus `sortedKeys`,
+  against the removed codec's `[.sortedKeys]`. Every usage encodes and decodes
+  through the same codec, so no stored or transmitted form changes.
+- **CI**: the e2e job takes a build slot, and a green commit is not run twice (#98).
+- **Lint**: every fleet-lint finding on `main` is cleared (#95), and the fleet test
+  scratch and run output are ignored (#94).
+
 ## 0.14.0 — 2026-12-17
 
 A minor on a `0.` major, so it may break: **the shikki-plugin-api floor rises from 0.1.4 to
