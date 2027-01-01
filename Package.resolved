@@ -1,5 +1,5 @@
 {
-  "originHash" : "c7f6ece88a1a18d8bc6ca09116c9a6cb297a3b1e68b3b57540566f55330f390c",
+  "originHash" : "e5487588a9c25f680ca51edd9ddf5bb1636c4eb7da6c022249c9d9c21687e62a",
   "pins" : [
     {
       "identity" : "async-http-client",
@@ -42,8 +42,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/obyw-one/CoreKit.git",
       "state" : {
-        "revision" : "23d357449ffa1261c1f832441075e6fa2499ba96",
-        "version" : "0.25.0"
+        "revision" : "0e14d6944a54c9c4f1ae71d632e79158968820c2",
+        "version" : "0.27.0"
       }
     },
     {
@@ -323,6 +323,15 @@
       "state" : {
         "revision" : "869129b7bf4ecc57b97d0193ad29690ca2134750",
         "version" : "1.8.1"
+      }
+    },
+    {
+      "identity" : "swift-toml",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/mattt/swift-toml.git",
+      "state" : {
+        "revision" : "106f2af6c9a1d045c3109afdcbda7a860e8697a1",
+        "version" : "2.3.1"
       }
     },
     {
