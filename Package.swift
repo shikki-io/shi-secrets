@@ -35,6 +35,7 @@ let package = Package(
             name: "ShiSecretsKit",
             dependencies: [
                 .product(name: "CoreKit", package: "CoreKit"),
+                .product(name: "CoreKitSecurity", package: "CoreKit"),
                 .product(name: "Crypto", package: "swift-crypto"),
                 .product(name: "ShellKit", package: "ShellKit"),
             ],
@@ -145,6 +146,7 @@ let package = Package(
             dependencies: [
                 "ShiSecretsKit",
                 .product(name: "CoreKit", package: "CoreKit"),
+                .product(name: "CoreKitSecurity", package: "CoreKit"),
                 .product(name: "CoreKitTestSupport", package: "CoreKit"),
             ]
         ),
