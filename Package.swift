@@ -25,7 +25,7 @@ let package = Package(
         // Never linked into the broker binary or any library product.
         .package(url: "https://github.com/vapor/vapor.git", from: "4.99.0"),
         .package(url: "https://github.com/shikki-io/ShellKit.git", from: "0.21.0"),
-        .package(url: "https://github.com/obyw-one/CoreKit.git", from: "0.24.0"),
+        .package(url: "https://github.com/obyw-one/CoreKit.git", from: "0.27.0"),
         .package(url: "https://github.com/obyw-one/SwiftMCP.git", from: "0.20.0"),
         .package(url: "https://github.com/apple/swift-log.git", from: "1.5.0"),
     ],
@@ -35,6 +35,7 @@ let package = Package(
             name: "ShiSecretsKit",
             dependencies: [
                 .product(name: "CoreKit", package: "CoreKit"),
+                .product(name: "CoreKitSecurity", package: "CoreKit"),
                 .product(name: "Crypto", package: "swift-crypto"),
                 .product(name: "ShellKit", package: "ShellKit"),
             ],
@@ -145,6 +146,7 @@ let package = Package(
             dependencies: [
                 "ShiSecretsKit",
                 .product(name: "CoreKit", package: "CoreKit"),
+                .product(name: "CoreKitSecurity", package: "CoreKit"),
                 .product(name: "CoreKitTestSupport", package: "CoreKit"),
             ]
         ),

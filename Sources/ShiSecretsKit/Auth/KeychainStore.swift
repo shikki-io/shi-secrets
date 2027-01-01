@@ -7,6 +7,10 @@ import Foundation
 ///     `ShiSecretsModule` on Apple platforms.
 ///   - `InMemoryKeychainStore` (tests) — registered by the test, so a test can
 ///     never reach the real Keychain.
+/// Superseded by CoreKit's `SecureStore`, which carries a `SecureStoreKey`
+/// instead of a triple and reports why a platform has no backend. This seam
+/// stays because the kit's DI, brokerd and custody all resolve it; the single
+/// production conformer, ``SystemKeychainStore``, is a `SecureStore` underneath.
 public protocol KeychainStore: Sendable {
     /// nil when the data-protection Keychain is usable; otherwise the reason
     /// custody must stay memory-only (typically a missing entitlement).

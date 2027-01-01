@@ -1,73 +1,56 @@
+import CoreKitSecurity
 import Foundation
 
 #if canImport(Security) && (os(macOS) || os(iOS) || os(tvOS) || os(watchOS))
-import Security
 
-/// Production `KeychainStore` — the only type in the kit that calls the Security
-/// framework for the vault key. BR-02: kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-/// + kSecUseDataProtectionKeychain, so the key is only readable while unlocked
-/// and never leaves the device.
+/// The production ``KeychainStore``: CoreKit's ``AppleSecureStore`` behind this
+/// kit's triple-argument seam.
+///
+/// The Security-framework calls live in CoreKit now. BR-02's accessibility
+/// class is unchanged — `AppleSecureStore` defaults to
+/// `whenUnlockedThisDeviceOnly`, which is the class this type used to request
+/// on every write.
 public struct SystemKeychainStore: KeychainStore {
 
-    public init() {}
+    private let store: AppleSecureStore
 
-    private func baseQuery(service: String, account: String, accessGroup: String?) -> [CFString: Any] {
-        var query: [CFString: Any] = [
-            kSecClass:                     kSecClassGenericPassword,
-            kSecAttrService:               service,
-            kSecAttrAccount:               account,
-            kSecUseDataProtectionKeychain: true,
-        ]
-        if let group = accessGroup { query[kSecAttrAccessGroup] = group }
-        return query
+    public init() {
+        store = AppleSecureStore(accessibility: .whenUnlockedThisDeviceOnly)
     }
 
-    /// Synchronous probe: add (then delete) a throwaway data-protection item.
+    /// - Parameter store: the backing store. Injected so a test can assert that
+    ///   this seam resolves to a `SecureStore` without touching the real
+    ///   keychain.
+    public init(store: AppleSecureStore) {
+        self.store = store
+    }
+
     public func memoryOnlyReason(service: String, accessGroup: String?) -> String? {
-        let probeAccount = "avail-probe-\(UUID().uuidString)"
-        var query = baseQuery(service: service, account: probeAccount, accessGroup: accessGroup)
-        query[kSecValueData] = Data([0x00])
-        query[kSecAttrAccessible] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-        let status = SecItemAdd(query as CFDictionary, nil)
-        if status == errSecMissingEntitlement {
-            return "keychain-access-groups not present — team-signed binary; add entitlement + .app wrapper to enable persistence"
-        }
-        if status == errSecSuccess {
-            delete(service: service, account: probeAccount, accessGroup: accessGroup)
-        }
-        return nil
+        store.unavailableReason?.description
     }
 
     public func read(service: String, account: String, accessGroup: String?) throws -> Data? {
-        var query = baseQuery(service: service, account: account, accessGroup: accessGroup)
-        query[kSecReturnData] = true
-        query[kSecMatchLimit] = kSecMatchLimitOne
-        var result: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &result)
-        if status == errSecItemNotFound || status == errSecMissingEntitlement { return nil }
-        guard status == errSecSuccess, let data = result as? Data else {
+        do {
+            return try store.read(Self.key(service, account, accessGroup))
+        } catch {
             throw VaultKeyCustodyError.malformedData(expectedBytes: 64, gotBytes: 0)
         }
-        return data
     }
 
     public func write(_ data: Data, service: String, account: String, accessGroup: String?) throws {
-        let query = baseQuery(service: service, account: account, accessGroup: accessGroup)
-        let updateAttrs: [CFString: Any] = [
-            kSecValueData:      data,
-            kSecAttrAccessible: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
-        ]
-        if SecItemUpdate(query as CFDictionary, updateAttrs as CFDictionary) == errSecSuccess { return }
-        var addQuery = query
-        addQuery[kSecValueData]      = data
-        addQuery[kSecAttrAccessible] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-        let status = SecItemAdd(addQuery as CFDictionary, nil)
-        if status == errSecSuccess || status == errSecMissingEntitlement { return }
-        throw VaultKeyCustodyError.dataProtectionUnavailable
+        do {
+            try store.write(data, for: Self.key(service, account, accessGroup))
+        } catch {
+            throw VaultKeyCustodyError.dataProtectionUnavailable
+        }
     }
 
     public func delete(service: String, account: String, accessGroup: String?) {
-        _ = SecItemDelete(baseQuery(service: service, account: account, accessGroup: accessGroup) as CFDictionary)
+        try? store.delete(Self.key(service, account, accessGroup))
+    }
+
+    private static func key(_ service: String, _ account: String, _ accessGroup: String?) -> SecureStoreKey {
+        SecureStoreKey(service: service, account: account, accessGroup: accessGroup)
     }
 }
 
